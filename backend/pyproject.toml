@@ -1,0 +1,71 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "video-forge"
+version = "0.1.0"
+description = "AI-powered video content studio with trend research, multi-AI story evaluation, and Wan2GP-backed generation"
+requires-python = ">=3.11"
+dependencies = [
+    # ── Web framework & server ──────────────────────────────────────────────
+    "fastapi>=0.115",           # REST + WebSocket API (app.py, all api/routes/)
+    "uvicorn[standard]>=0.32",  # ASGI server; [standard] bundles websockets + httptools
+    "typer[all]>=0.15",         # CLI entrypoint (cli.py)
+
+    # ── Config & validation ─────────────────────────────────────────────────
+    "pydantic>=2.10",           # Schema models throughout core/schemas/, config.py
+    "pydantic-settings>=2.7",   # BaseSettings for env-var config loading (config.py)
+    "pyyaml>=6.0",              # YAML config file parsing (config.py, daemon.py)
+
+    # ── Database ────────────────────────────────────────────────────────────
+    "sqlalchemy[asyncio]>=2.0", # ORM + async engine (database.py, core/models/)
+    "aiosqlite>=0.20",          # SQLAlchemy async SQLite dialect driver (sqlite+aiosqlite URL)
+
+    # ── HTTP client ─────────────────────────────────────────────────────────
+    "httpx>=0.28",              # Async HTTP calls to Ollama, Wan2GP, research sources
+
+    # ── Filesystem & image utilities ────────────────────────────────────────
+    "pillow>=11.0",             # Image I/O and compositing (character_factory, qc/, continuity/)
+    "imagehash>=4.3",           # Perceptual hash for continuity drift detection (continuity/drift.py)
+    "numpy>=1.26",              # Array ops for video frame analysis (continuity/drift.py, qc/)
+
+    # ── Generation services ─────────────────────────────────────────────────
+    "edge-tts>=6.1",            # Text-to-speech for scene audio (generation/audio/tts.py)
+    "jinja2>=3.1",              # Template rendering for reports (reports/generator.py)
+
+    # ── Process & system monitoring ─────────────────────────────────────────
+    "psutil>=5.9",              # CPU/RAM/GPU polling (services/hardware_monitor.py, hardware_detector.py)
+    "watchfiles>=1.0",          # Hot-reload file watching in daemon mode (daemon.py)
+]
+
+[project.optional-dependencies]
+# Active LLM providers. Install whichever you use.
+# To add a new cloud provider later: create providers/llm/<name>.py implementing
+# LLMProvider, add its LLMProviderType to core/enums.py, register it in
+# providers/llm/registry.py, and add an optional dep group here.
+ollama = ["ollama>=0.4"]                           # providers/llm/ollama.py  (local model)
+codex  = ["codex-auth>=0.1.1", "openai>=1.60"]    # providers/llm/codex_provider.py (ChatGPT subscription)
+
+all-providers = [
+    "ollama>=0.4",
+    "codex-auth>=0.1.1",
+    "openai>=1.60",
+]
+
+dev = [
+    "ruff>=0.9",  # Linter/formatter; config in [tool.ruff] below
+]
+
+[project.scripts]
+video-forge = "video_forge.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/video_forge"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP"]

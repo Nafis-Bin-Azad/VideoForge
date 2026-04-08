@@ -1,0 +1,14 @@
+performance_profile: low_vram
+
+image:
+  default_width: 512
+  default_height: 768
+  default_steps: 20
+  candidates_per_shot: 1
+  enable_upscale: false
+
+video:
+  default_width: 384
+  default_height: 512
+  default_frames: 25
+  default_fps: 16

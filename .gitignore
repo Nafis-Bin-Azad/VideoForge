@@ -1,0 +1,174 @@
+# ==============================================================
+# Credentials & Secrets
+# ==============================================================
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+*.p12
+*.pfx
+secrets/
+credentials/
+backend/data/
+
+# ==============================================================
+# Generated Output (videos, audio, images, reports, pipelines)
+# ==============================================================
+backend/output/
+output/
+
+# Video files anywhere in the repo
+*.mp4
+*.mkv
+*.avi
+*.mov
+*.webm
+*.wmv
+*.flv
+*.m4v
+# Note: do not use "*.ts" here — it ignores all TypeScript sources. Use .mts for MPEG-TS segments.
+*.mts
+
+# Audio files anywhere in the repo
+*.mp3
+*.wav
+*.flac
+*.ogg
+*.aac
+*.m4a
+*.opus
+
+# Generated images (keep source assets, ignore output renders)
+backend/output/images/
+backend/output/final/
+backend/output/audio/
+backend/output/videos/
+backend/output/subtitles/
+backend/output/reports/
+backend/output/projects/
+backend/output/pipeline-*/
+
+# ==============================================================
+# Databases & Logs
+# ==============================================================
+*.db
+*.sqlite
+*.sqlite3
+backend/data/logs/
+backend/data/*.db
+data/logs/
+data/*.db
+*.log
+logs/
+
+# ==============================================================
+# AI Model Weights (large binary files)
+# ==============================================================
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.bin
+*.gguf
+*.ggml
+*.pkl
+*.pickle
+Wan2GP/models/
+Wan2GP/finetunes/
+
+# ==============================================================
+# Python
+# ==============================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pytype/
+.pyre/
+*.egg-info/
+*.egg
+dist/
+build/
+.eggs/
+pip-wheel-metadata/
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+*.cover
+.hypothesis/
+.tox/
+venv/
+.venv/
+env/
+ENV/
+.Python
+
+# ==============================================================
+# Node.js / Next.js (frontend)
+# ==============================================================
+node_modules/
+.next/
+.nuxt/
+.output/
+out/
+dist/
+build/
+tsconfig.tsbuildinfo
+*.tsbuildinfo
+.pnp
+.pnp.js
+.yarn/install-state.gz
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.npm
+.eslintcache
+.stylelintcache
+
+# Playwright test artifacts
+test-results/
+playwright-report/
+playwright/.cache/
+
+# ==============================================================
+# OS & Editor artifacts
+# ==============================================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# ==============================================================
+# Temporary & Cache files
+# ==============================================================
+*.tmp
+*.temp
+*.bak
+*.orig
+*.cache
+.cache/
+tmp/
+temp/

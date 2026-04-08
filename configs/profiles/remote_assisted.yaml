@@ -1,0 +1,15 @@
+performance_profile: remote_assisted
+
+image:
+  default_width: 1024
+  default_height: 1536
+  default_steps: 35
+  candidates_per_shot: 4
+  enable_upscale: true
+
+video:
+  default_width: 1024
+  default_height: 1536
+  default_frames: 49
+  default_fps: 24
+  enable_extension: true

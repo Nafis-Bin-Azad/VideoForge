@@ -1,0 +1,18 @@
+performance_profile: quality
+
+image:
+  default_width: 1024
+  default_height: 1536
+  default_steps: 35
+  candidates_per_shot: 4
+  enable_upscale: true
+  upscale_factor: 2.0
+
+video:
+  default_width: 768
+  default_height: 1024
+  default_frames: 49
+  default_fps: 24
+
+continuity:
+  drift_threshold: 0.2

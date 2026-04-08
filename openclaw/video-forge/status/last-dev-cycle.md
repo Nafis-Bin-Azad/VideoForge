@@ -1,0 +1,26 @@
+# VideoForge dev cycle
+
+- Time: 2026-04-08 21:30:01 CEST
+- Repo: `/mnt/c/Users/Usuario/Documents/Programming/AI/VideoForge`
+- Git changes:
+  - M README.md
+  - ?? .env.example
+  - ?? .gitignore
+  - ?? backend/pyproject.toml
+  - ?? backend/src/video_forge/__init__.py
+  - ?? backend/src/video_forge/api/__init__.py
+  - ?? backend/src/video_forge/api/deps.py
+  - ?? backend/src/video_forge/api/routes/__init__.py
+  - ?? backend/src/video_forge/api/routes/assets.py
+  - ?? backend/src/video_forge/api/routes/ideas.py
+  - ?? backend/src/video_forge/api/routes/jobs.py
+  - ?? backend/src/video_forge/api/routes/pipeline.py
+  - ?? backend/src/video_forge/api/routes/projects.py
+  - ?? backend/src/video_forge/api/routes/reports.py
+  - ?? backend/src/video_forge/api/routes/research.py
+  - ?? backend/src/video_forge/api/routes/settings.py
+  - ?? backend/src/video_forge/api/routes/setup.py
+  - ?? backend/src/video_forge/api/routes/trends.py
+  - ?? backend/src/video_forge/app.py
+  - ?? backend/src/video_forge/assets/
+- Next action: Continue highest-priority VideoForge core pipeline task per AGENTS.md

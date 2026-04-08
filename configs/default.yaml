@@ -1,0 +1,126 @@
+app_name: "VideoForge"
+debug: false
+log_level: INFO
+host: "127.0.0.1"
+port: 8003
+performance_profile: balanced
+
+ollama_host: "http://localhost:11434"
+ollama_auto_unload: true
+ollama_idle_timeout: 300
+prompt_improvement_mode: assisted
+
+llm:
+  roles:
+    writer:
+      provider: codex
+      model: "gpt-4.1"
+      temperature: 0.9
+      max_tokens: 4096
+    critic:
+      provider: codex
+      model: "gpt-4.1"
+      temperature: 0.4
+      max_tokens: 4096
+    judge:
+      provider: codex
+      model: "gpt-4.1"
+      temperature: 0.3
+      max_tokens: 4096
+    summarizer:
+      provider: codex
+      model: "gpt-4.1-mini"
+      temperature: 0.3
+      max_tokens: 2048
+    planner:
+      provider: codex
+      model: "gpt-4.1"
+      temperature: 0.5
+      max_tokens: 8192
+    fast_planner:
+      provider: codex
+      model: "gpt-4.1-mini"
+      temperature: 0.5
+      max_tokens: 2048
+    metadata:
+      provider: codex
+      model: "gpt-4.1-mini"
+      temperature: 0.1
+      max_tokens: 1024
+
+search:
+  default_provider: tavily
+  max_results: 20
+  cache_ttl_seconds: 3600
+
+image:
+  default_checkpoint: ""
+  default_width: 1280
+  default_height: 720
+  default_steps: 25
+  default_cfg_scale: 7.0
+  default_sampler: "euler_ancestral"
+  default_scheduler: "normal"
+
+video:
+  default_frames: 81
+  default_fps: 16
+  default_width: 832
+  default_height: 480
+  max_segment_seconds: 6.0
+  scene_backend: "ltx23"
+  wan:
+    unet_model: "Index-Anisora-V3.2-Low-Q3_K_M.gguf"
+    unet_model_fp8: "Wan2_1-Anisora-I2V-480P-14B_fp8_e4m3fn.safetensors"
+    clip_model: "umt5-xxl-encoder-Q5_K_M.gguf"
+    vae_model: "wan_2.1_vae.safetensors"
+    clip_vision_model: "clip_vision_h.safetensors"
+    distill_lora: "Wan21_T2V_14B_lightx2v_cfg_step_distill_lora_rank64.safetensors"
+    upscale_model: "2xLexicaRRDBNet_Sharp.pth"
+    default_shift: 2.0
+    default_cfg: 1.0
+    default_sampler: "euler_ancestral"
+    default_scheduler: "sgm_uniform"
+    default_denoise: 1.0
+    use_gguf: true
+  ltx:
+    unet_model: "ltx-2.3-22b-dev-Q3_K_M.gguf"
+    unet_model_fp8: "ltx-2.3-22b-dev-fp8.safetensors"
+    text_encoder: "gemma_3_12B_it_fp4_mixed.safetensors"
+    distill_lora: "ltx-2.3-22b-distilled-lora-384.safetensors"
+    spatial_upscaler: "ltx-2.3-spatial-upscaler-x2-1.0.safetensors"
+    default_steps: 30
+    default_cfg: 5.0
+    default_sampler: "euler"
+    default_scheduler: "ltx_shifted_cosine"
+    use_gguf: true
+    use_gemma_api: false
+
+continuity:
+  mode: last_frame_plus_character_refs
+  keyframe_refresh_interval: 5
+  drift_threshold: 0.3
+
+research:
+  enabled_sources:
+    - google_trends
+    - news_api
+    - youtube
+    - reddit
+  max_trends_per_source: 50
+  cluster_similarity_threshold: 0.7
+  enrichment_depth: 3
+  cache_hours: 6
+
+storage:
+  data_dir: data
+  output_dir: output
+  assets_dir: assets
+  lora_dir: loras
+  cache_dir: cache
+  db_path: data/video_forge.db
+
+audio:
+  strategy: separate_pipeline
+  default_voice: default
+  subtitle_format: srt

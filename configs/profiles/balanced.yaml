@@ -1,0 +1,14 @@
+performance_profile: balanced
+
+image:
+  default_width: 768
+  default_height: 1024
+  default_steps: 25
+  candidates_per_shot: 2
+  enable_upscale: false
+
+video:
+  default_width: 512
+  default_height: 768
+  default_frames: 49
+  default_fps: 24
