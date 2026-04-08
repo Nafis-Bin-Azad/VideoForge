@@ -1,0 +1,11 @@
+# Example cron / scheduled task commands for VideoForge
+# Invoke compact standing-order entrypoints, not the full mission prompt.
+
+# Every 30 minutes: lightweight dev loop heartbeat/status refresh
+*/30 * * * * cd /path/to/VideoForge && python openclaw/video-forge/scripts/agent_loop.py
+
+# Nightly run at 02:00 local
+0 2 * * * cd /path/to/VideoForge && video-forge nightly-run --config configs/nightly.yaml
+
+# Morning report at 08:30 local
+30 8 * * * cd /path/to/VideoForge && video-forge morning-report

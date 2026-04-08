@@ -1,0 +1,58 @@
+app_name: "VideoForge - Nightly"
+debug: false
+log_level: INFO
+performance_profile: overnight_max_quality
+
+llm:
+  roles:
+    writer:
+      provider: codex
+      model: gpt-5.4
+      temperature: 0.9
+      max_tokens: 16384
+    critic:
+      provider: codex
+      model: gpt-5.4
+      temperature: 0.35
+      max_tokens: 8192
+    judge:
+      provider: codex
+      model: gpt-5.4
+      temperature: 0.2
+      max_tokens: 8192
+    summarizer:
+      provider: ollama
+      model: "qwen3:8b"
+      temperature: 0.2
+      max_tokens: 4096
+    planner:
+      provider: codex
+      model: gpt-5.4
+      temperature: 0.45
+      max_tokens: 16384
+    fast_planner:
+      provider: ollama
+      model: "qwen3:14b"
+      temperature: 0.35
+      max_tokens: 4096
+    metadata:
+      provider: ollama
+      model: "qwen3:8b"
+      temperature: 0.1
+      max_tokens: 2048
+
+research:
+  enabled_sources:
+    - google_trends
+    - news_api
+    - gdelt
+    - youtube
+    - reddit
+  max_trends_per_source: 100
+  enrichment_depth: 5
+  cache_hours: 1
+
+continuity:
+  mode: keyframe_refresh_every_n_segments
+  keyframe_refresh_interval: 4
+  drift_threshold: 0.25
