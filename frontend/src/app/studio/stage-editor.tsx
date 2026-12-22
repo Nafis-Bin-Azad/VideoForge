@@ -8,7 +8,9 @@ const BACKDROPS:Choice[]=[["paper","Plain paper"],["savanna","Savanna"],["city",
 const RIGS:Choice[]=[["scout","Scout"],["friend","Friend"]];
 const ACTIONS_=name(["idle","walk","run","point","wave","talk","stop","think","celebrate"]);
 const MOODS=name(["neutral","happy","worried","shocked","sad","angry"]);
-const PROPS=name(["tree","bird","lion","fire","sun","moon","cloud","question","idea","alert","arrow","bubble","label","map","bars"]);
+const PROPS=name(["tree","bird","lion","fire","sun","moon","cloud","question","idea","alert","arrow","bubble","label","map","bars","linechart","timeline","route","versus","counter"]).map(([v,n])=>[v,({linechart:"Line chart",versus:"Comparison"} as Record<string,string>)[v]||n] as [string,string]);
+/** Several names go into one text, separated by commas. */
+const NAMES=["linechart","timeline","route","versus"],NUMBERS:Record<string,string>={bars:"Bar heights",linechart:"Values",timeline:"Years",versus:"Two numbers to compare",counter:"Number to count to"};
 
 export default function StageEditor({value,change,background,media}:{value:Stage;change:(v:Stage)=>void;background:(f:File)=>Promise<unknown>;media:(k:string)=>string}){
   const who=(i:number,p:Partial<Actor>)=>change({...value,actors:value.actors.map((a,j)=>j===i?{...a,...p}:a)});
@@ -24,11 +26,11 @@ export default function StageEditor({value,change,background,media}:{value:Stage
         <Slide label="Size" value={a.size} min={.3} max={5} show={v=>v.toFixed(1)+"x"} onChange={size=>who(i,{size})}/><Slide label="Height on screen" value={a.y} min={.2} max={1.6} onChange={y=>who(i,{y})}/><Slide label="Enters after" value={a.at} min={0} max={1} onChange={at=>who(i,{at})}/></div></fieldset>)}
     <div className="bar"><h3>Objects</h3><div className="spacer"/><select aria-label="Add an object" value="" disabled={value.props.length>=10} onChange={e=>change({...value,props:[...value.props,prop(e.target.value)]})}><option value="">Add an object…</option>{PROPS.map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></div>
     {value.props.map((p,i)=><fieldset className="item" key={i}><legend>{PROPS.find(x=>x[0]===p.kind)?.[1]}</legend><button type="button" className="ghost remove" aria-label={`Remove ${p.kind}`} onClick={()=>change({...value,props:value.props.filter((_,j)=>j!==i)})}><X size={13}/></button>
-      {["label","bubble","bars","map"].includes(p.kind)&&<label>Text<input maxLength={60} value={p.text} onChange={e=>thing(i,{text:e.target.value})}/></label>}
-      {p.kind==="bars"&&<Values value={p.values} change={values=>thing(i,{values})}/>}
+      {["label","bubble","bars","map","counter",...NAMES].includes(p.kind)&&<label>{NAMES.includes(p.kind)?"Names, separated by commas":"Text"}<input maxLength={60} value={p.text} onChange={e=>thing(i,{text:e.target.value})}/></label>}
+      {NUMBERS[p.kind]&&<Values label={NUMBERS[p.kind]} value={p.values} change={values=>thing(i,{values})}/>}
       <div className="pair"><Slide label="Across" value={p.x} min={0} max={1} onChange={x=>thing(i,{x})}/><Slide label="Down" value={p.y} min={0} max={1} onChange={y=>thing(i,{y})}/><Slide label="Size" value={p.size} min={.2} max={4} show={v=>v.toFixed(1)+"x"} onChange={size=>thing(i,{size})}/><Slide label="Appears after" value={p.at} min={0} max={1} onChange={at=>thing(i,{at})}/></div></fieldset>)}
   </div>;
 }
-function Values({value,change}:{value:number[];change:(v:number[])=>void}){
-  return <label>Bar heights, separated by commas<input defaultValue={value.join(", ")} onChange={e=>{const list=e.target.value.split(/[,;\s]+/).filter(Boolean).map(Number);if(list.length<=8&&list.every(Number.isFinite))change(list)}}/></label>;
+function Values({label,value,change}:{label:string;value:number[];change:(v:number[])=>void}){
+  return <label>{label}, separated by commas<input defaultValue={value.join(", ")} onChange={e=>{const list=e.target.value.split(/[,;\s]+/).filter(Boolean).map(Number);if(list.length<=8&&list.every(Number.isFinite))change(list)}}/></label>;
 }

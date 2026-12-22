@@ -1,9 +1,9 @@
 "use client";
-import {useCallback,useEffect,useLayoutEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import {Pause,Play,SkipBack,SkipForward} from "lucide-react";
 import {api,base,clock,Cut,Receipt,Shot,video} from "./studio";
 import {audio as context,known,Mixer,Playhead,shotAt} from "./sound";
-import {camera,cameraStyle,layerAt,FADE,Picture,presence} from "./frame";
+import {camera,cameraStyle,change,layerAt,passing,Picture,presence,vary} from "./frame";
 
 type Word=[text:string,start:number,end:number];
 const receipts=new Map<string,Word[]|undefined>();
@@ -52,43 +52,48 @@ export default function Player({cut,starts,total,head,media,place}:{
   const [caption,setCaption]=useState<{text:string[];now:number}>({text:[],now:-1});
   const [live,setLive]=useState(true);
   const frame=useRef<HTMLDivElement>(null);
+  const veil=useRef<HTMLDivElement>(null);
   const time=useRef<HTMLSpanElement>(null);
   const bar=useRef<HTMLInputElement>(null);
   const mixer=useRef<Mixer>(null);
-  const data=useRef({cut,starts,total,live});
-  data.current={cut,starts,total,live};
+  const flips=useMemo(()=>vary(cut.shots),[cut.shots]);
+  const data=useRef({cut,starts,total,live,flips});
+  data.current={cut,starts,total,live,flips};
   const style=cut.captions==="words"?"words":"line";
   const shots=cut.shots;
   const near=shots.slice(Math.max(0,at-1),at+4);
 
   const paint=useCallback(()=>{
-    const {cut,starts,total,live}=data.current,root=frame.current;
+    const {cut,starts,total,live,flips}=data.current,root=frame.current;
     if(!root||!cut.shots.length)return;
     const i=shotAt(starts,head.t),s=cut.shots[i],local=Math.min(head.t-starts[i],s.duration),part=local/s.duration;
     setAt(i);
+    const pass=passing(s.transition,change(s,local,cut.fps,i===0),i===0);
+    if(veil.current){veil.current.style.background=pass.veil?.[0]||"none";veil.current.style.opacity=String(pass.veil?.[1]||0)}
     root.querySelectorAll<HTMLElement>(".picture").forEach(node=>{
       const n=cut.shots.findIndex(x=>x.id===node.dataset.shot),shown=cut.shots[n];
-      const now=n===i,under=n===i-1&&s.transition==="crossfade"&&local*cut.fps<FADE;
+      const now=n===i&&!pass.now.hidden,under=n===i-1&&pass.under;
       node.style.visibility=now||under?"visible":"hidden";
       node.style.zIndex=now?"1":"0";
+      node.style.clipPath=now&&pass.now.clipPath||"";node.style.transform=under&&pass.old||"";
       const film=node.querySelector("video");
       if(!shown||!now){
         if(film){film.pause();if(shown&&n>i&&film.readyState&&Math.abs(film.currentTime-shown.offset)>.05)film.currentTime=shown.offset}
         node.style.opacity="1";
         const lens=node.querySelector<HTMLElement>(".camera");
-        if(under&&lens)lens.style.transform=cameraStyle(camera(shown,1));
+        if(under&&lens)lens.style.transform=cameraStyle(camera(shown,1,flips[n]));
         return;
       }
       node.style.opacity=String(presence(s,local,cut.fps,i===0));
       const lens=node.querySelector<HTMLElement>(".camera");
-      if(lens)lens.style.transform=cameraStyle(camera(s,part));
+      if(lens)lens.style.transform=cameraStyle(camera(s,part,flips[i]));
       node.querySelectorAll<HTMLElement>(".layer").forEach(el=>{
         const l=s.layers[Number(el.dataset.layer)];
         if(!l||el.dataset.held)return;
-        const spot=layerAt(l,part);
-        el.style.left=spot.x*100+"%";el.style.top=spot.y*100+"%";
+        const spot=layerAt(l,part,s.duration);
+        el.style.left=spot.x*100+"%";el.style.top=spot.y*100+"%";el.style.width=spot.scale*100+"%";
         el.style.visibility=spot.on||!head.playing?"inherit":"hidden";
-        el.style.opacity=String(spot.on?l.opacity:l.opacity*.35);
+        el.style.opacity=String(!head.playing?spot.on?l.opacity:l.opacity*.35:l.opacity*spot.opacity);
       });
       if(film){
         const want=Math.min(s.offset+local,Math.max(0,(film.duration||1e9)-.04));
@@ -114,9 +119,9 @@ export default function Player({cut,starts,total,head,media,place}:{
     const m=mixer.current=new Mixer();
     return ()=>{m.stop();head.pause()};
   },[head]);
-  const primed=near.map(s=>s.id+s.audio+s.effect).join()+cut.music;
+  const primed=near.map(s=>s.id+s.audio+s.effect+s.sounds.map(x=>x.asset)).join()+cut.music;
   useEffect(()=>{
-    const list=near.flatMap(s=>[s.audio&&{id:s.id+s.audio,src:media(s.audio)},s.effect&&{id:s.id+s.effect,src:media(s.effect)}]);
+    const list=near.flatMap(s=>[s.audio&&{id:s.id+s.audio,src:media(s.audio)},s.effect&&{id:s.id+s.effect,src:media(s.effect)},...s.sounds.map((x,i)=>({id:s.id+i+x.asset,src:media(x.asset)}))]);
     if(cut.music)list.push({id:"music"+cut.music,src:media(cut.music)});
     mixer.current?.prime(list.filter(x=>!!x));
     near.forEach(s=>{
@@ -140,6 +145,7 @@ export default function Player({cut,starts,total,head,media,place}:{
       const {wait,lead}=m.frame([
         ...(s.audio?[{id:s.id+s.audio,src:media(s.audio),time:s.audio_offset+local,gain:s.gain,rate:head.rate,lead:true}]:[]),
         ...(s.effect?[{id:s.id+s.effect,src:media(s.effect),time:local,gain:s.effect_gain,rate:head.rate}]:[]),
+        ...s.sounds.flatMap((x,j)=>local>=x.at?[{id:s.id+j+x.asset,src:media(x.asset),time:local-x.at,gain:x.gain,rate:head.rate}]:[]),
         ...(cut.music?[{id:"music"+cut.music,src:media(cut.music),time:head.t,gain:cut.music_gain*(cut.duck&&local<spoken?.4:1),rate:1,loop:true}]:[]),
       ],true);
       if(lead!==undefined)head.t=Math.max(starts[i],starts[i]+lead-s.audio_offset);
@@ -159,6 +165,7 @@ export default function Player({cut,starts,total,head,media,place}:{
   return <div className="player">
     <div className="screen"><div className="frame" data-tall={cut.aspect==="9:16"||undefined} ref={frame} onClick={e=>{if(!(e.target as HTMLElement).closest(".layer"))head.toggle()}}>
       {near.map(x=><Picture key={x.id} s={x} media={media} edit={!playing&&x.id===s?.id&&!x.approved} place={move}/>)}
+      <div className="veil" ref={veil}/>
       {!shots.length&&<div className="blank"><b>Nothing to play yet</b><span>Write a script or add a shot first.</span></div>}
       {caption.text.length>0&&<div className="subtitle" data-big={style==="words"||undefined}><span>{caption.text.map((w,i)=><i key={i} data-now={style==="words"&&i===caption.now||undefined}>{w} </i>)}</span></div>}
     </div></div>

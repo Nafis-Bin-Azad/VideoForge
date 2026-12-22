@@ -1,5 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
+// Point the tests at a second copy with VIDEOFORGE_UI, so the installed studio stays alone.
+const ui = process.env.VIDEOFORGE_UI ?? "http://localhost:3000";
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
@@ -11,7 +14,7 @@ export default defineConfig({
   expect: { timeout: 10_000 },
 
   use: {
-    baseURL: "http://localhost:3000",
+    baseURL: ui,
     trace: "on-first-retry",
     screenshot: "only-on-failure",
   },
@@ -23,7 +26,7 @@ export default defineConfig({
     },
   ],
 
-  webServer: {
+  webServer: process.env.VIDEOFORGE_UI ? undefined : {
     command: "npm run dev:ui",
     url: "http://localhost:3000",
     reuseExistingServer: true,

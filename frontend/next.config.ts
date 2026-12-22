@@ -4,6 +4,8 @@ import type { NextConfig } from "next";
 const api = process.env.VIDEOFORGE_API ?? "http://127.0.0.1:8003";
 
 const nextConfig: NextConfig = {
+  // The development badge sits on top of "Settings" in the lower left corner.
+  devIndicators: false,
   distDir: process.env.VIDEOFORGE_DIST ?? ".next",
   // Local language models can think for minutes. The default proxy limit is 30 seconds.
   experimental: { proxyTimeout: 400_000 },

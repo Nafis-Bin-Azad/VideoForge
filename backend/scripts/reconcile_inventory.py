@@ -1,5 +1,5 @@
 """Reconcile the initial read-only scan with targeted app, skill and model metadata."""
-import json,csv,os,re,tomllib,collections
+import json,csv,tomllib,collections
 from pathlib import Path
 from video_forge.studio_store import ROOT
 from video_forge.studio_providers import VOICE_PYTHON

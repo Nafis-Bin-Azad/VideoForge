@@ -1,6 +1,6 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 import {applyPatch,rebase,Studio} from "./store";
-import {cloudText,Shot,shot} from "./studio";
+import {cloudText,person,Shot,shot,thing} from "./studio";
 import {newCut,pid,server} from "./test-server";
 
 let closing:(()=>void)[]=[];
@@ -118,7 +118,7 @@ describe("studio store",()=>{
   });
   it("saves character edits without touching a design that finished meanwhile",async()=>{
     const {db,studio}=await start([shot("one")]);
-    const who=(id:string)=>({id,name:id,look:"",rig:"",sheet:""}),cast=()=>studio.snapshot().cut.cast;
+    const who=(id:string)=>person(id,{id}),cast=()=>studio.snapshot().cut.cast;
     const seen=()=>db.cut.cast.map(c=>[c.sheet,c.look]);
     db.cut.cast=[who("a"),who("b")];db.rev=2;await studio.refresh();
     studio.patch({people:{b:{look:"red hat"}}});
@@ -144,13 +144,40 @@ describe("studio store",()=>{
   });
   it("keeps the other character edits when one is refused",async()=>{
     const {db,studio}=await start([shot("one")]);
-    db.cut.cast=["a","b"].map(id=>({id,name:id,look:"",rig:"",sheet:""}));db.rev=2;await studio.refresh();
+    db.cut.cast=["a","b"].map(id=>person(id,{id}));db.rev=2;await studio.refresh();
     studio.patch({people:{a:{name:""}}});studio.patch({people:{b:{look:"red"},gone:{look:"x"}}});studio.edit({title:"New"});
     expect(await studio.flush()).toBe(false);
     expect([db.cut.title,db.cut.cast[0].name,db.cut.cast[1].look,studio.snapshot().refused]).toEqual(["New","a","red",1]);
     studio.patch({people:{a:{name:"Ann"}}});
     expect(await studio.flush()).toBe(true);
     expect(db.cut.cast[0].name).toBe("Ann");
+  });
+  it("keeps what an agent wrote into the same settings a moment ago",async()=>{
+    const {db,studio}=await start([shot("one")]);
+    db.cut.elements=[{...thing("place","Cave"),id:"c"}];db.rev++;await studio.refresh();
+    // Nothing is running, so this page has not heard of these changes yet.
+    db.cut.publish={...db.cut.publish,description:"By the agent",tags:["fire"]};db.cut.elements[0].look="Dark";db.rev++;
+    studio.part("publish",{title:"Mine"});studio.thing("c",{name:"The cave"});
+    expect(await studio.flush()).toBe(true);
+    expect(db.cut.publish).toMatchObject({title:"Mine",description:"By the agent",tags:["fire"]});
+    expect(db.cut.elements[0]).toMatchObject({name:"The cave",look:"Dark"});
+  });
+  it("takes the picture of a place away when it is undone",async()=>{
+    const {db,studio}=await start([shot("one")]);
+    db.cut.elements=[{...thing("place","Cave"),id:"c"}];db.rev++;await studio.refresh();
+    studio.thing("c",{sheet:"mine.png"});await studio.flush();
+    studio.travel(true);await studio.flush();
+    expect(db.cut.elements[0].sheet).toBe("");
+  });
+  it("saves later settings although an earlier one was refused",async()=>{
+    const {db,studio}=await start([shot("one")]),seen=()=>studio.snapshot();
+    studio.edit({title:"New",delivery:"x".repeat(301)});
+    expect(await studio.flush()).toBe(false);
+    expect([db.cut.title,db.cut.delivery,seen().refused]).toEqual(["New","",1]);
+    studio.edit({audience:"Children"});await studio.flush();
+    expect(db.cut.audience).toBe("Children");
+    studio.dropRefused();
+    expect([seen().cut.title,seen().cut.audience,seen().cut.delivery]).toEqual(["New","Children",""]);
   });
   it("says so when an assistant's result could not be added",async()=>{
     const {db,studio,see}=await start([shot("one")]);

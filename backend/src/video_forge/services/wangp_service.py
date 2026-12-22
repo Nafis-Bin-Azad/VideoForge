@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from video_forge.child_process import tie
 from video_forge.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -35,7 +36,7 @@ _HANDLER_MODULES = {
     "ltx2": "models.ltx2.ltx2_handler",
     "flux2": "models.flux.flux_handler",
 }
-_SAVED_LINE = re.compile(r"New \w+ saved to Path: (.+)$")
+_SAVED_LINE = re.compile(r"New (?:\w+ )+saved to Path: (.+)$")
 _TASK_LINE = re.compile(r"^\s*\[Task (\d+)/\d+\]")
 _DONE_LINE = re.compile(r"^\s*Task \d+ completed")
 _HELP_PROBE_TTL_SECONDS = 120.0
@@ -43,6 +44,8 @@ _CLI_OUTPUT_TAIL_LINES = 160
 _SUBPROCESS_IDLE_TIMEOUT = 600
 _JOB_SETTINGS_FILENAME = "task_settings.json"
 _LAUNCHER_BATCH_FILES = ("safe-wangp-headless.bat", "run.bat")
+# Also tells the studio that the engine stopped early, because a refused task has its own message.
+NO_FILE = "The engine finished without a file for this shot"
 ProgressCallback = Callable[[int, int, str], None]
 
 _STEP_PATTERNS = [
@@ -401,8 +404,11 @@ class WanGPService:
         if len(names) != len(tasks):
             raise ValueError("Batch tasks need unique output filenames")
         command = [
-            *self._build_process_command(
-                root=root, launcher=self._require_launcher(root), settings_path=settings_path, output_dir=output_dir
+            *_without_flag(
+                self._build_process_command(
+                    root=root, launcher=self._require_launcher(root), settings_path=settings_path, output_dir=output_dir
+                ),
+                "--profile",
             ),
             "--profile",
             profile,
@@ -454,7 +460,7 @@ class WanGPService:
         hand_over()
         for index in range(len(tasks)):
             if index not in done:
-                errors.setdefault(index, "The engine finished without a file for this shot")
+                errors.setdefault(index, NO_FILE)
         return done, {i: e for i, e in errors.items() if i not in done}, tail
 
     def _resolve_config_path(self, root: Path | None) -> Path:
@@ -496,6 +502,23 @@ class WanGPService:
         if root not in roots:
             roots.append(root)
         return roots
+
+    def model_folders(self) -> list[Path]:
+        """Every folder the engine searches for models. Empty when there is no Wan2GP."""
+        root = self.resolve_install_path()
+        return self._get_search_roots(root, self._read_runtime_config(root)) if root is not None else []
+
+    def download_folder(self) -> Path:
+        """Where new model files belong: the first folder in the engine's own list."""
+        root = self.resolve_install_path()
+        if root is None:
+            raise RuntimeError("Wan2GP was not found on this computer.")
+        first = Path(next(iter(self._read_runtime_config(root).get("checkpoints_paths") or []), "ckpts"))
+        return (first if first.is_absolute() else root / first).resolve()
+
+    def forget_files(self) -> None:
+        """Look at the disk again next time, for example after a download."""
+        self._file_index_root = None
 
     def _get_file_index(
         self,
@@ -825,6 +848,7 @@ class WanGPService:
             bufsize=1,
             creationflags=creationflags,
         )
+        tie(process)
 
         def _watchdog() -> None:
             nonlocal timed_out
@@ -1023,6 +1047,20 @@ class WanGPService:
         if family in {"z_image", "qwen", "flux", "flux2"}:
             return "image"
         return "video"
+
+
+def _without_flag(command: list[str], flag: str) -> list[str]:
+    """The saved options may hold the same flag. Two values would rely on the last one winning."""
+    out: list[str] = []
+    skip = False
+    for part in command:
+        if skip:
+            skip = False
+        elif part == flag:
+            skip = True
+        elif not part.startswith(flag + "="):
+            out.append(part)
+    return out
 
 
 def _kill_tree(process: subprocess.Popen) -> None:

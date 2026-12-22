@@ -10,6 +10,18 @@
     "style": "Minimal ink cartoon, expressive stick figures, warm paper, ochre and teal.",
     "audience": "Curious general viewers",
     "animation": "light",
-    "instructions": "Begin inside a clear physical moment. Show who is doing what. Crowds are crowds, not two mascots. Dry humour, no lectures."
+    "performance": "balanced",
+    "delivery": "Calm, close and a little dry",
+    "style_bible": {
+      "line": "Loose black ink lines with a slightly uneven edge",
+      "palette": [
+        "warm paper",
+        "ochre",
+        "teal"
+      ],
+      "lighting": "Light that fits the time of day: even daylight, or a dark blue and teal night lit only by fire or moon",
+      "avoid": "Photographic detail, gradients, thin sketch lines, fingers and lettering of any kind"
+    },
+    "instructions": "Begin inside a clear physical moment. Show who is doing what. Crowds are crowds, not two mascots. Dry humour, no lectures. Use a few small real sounds, such as a door or a fire, where they help the moment."
   }
 }

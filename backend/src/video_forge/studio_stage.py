@@ -698,6 +698,196 @@ def bars(p, t, prop):
     p.line([(-136, zero), (134, zero)], 5)
 
 
+def sheet(p, color=WHITE):
+    p.poly([(-146, -106), (154, -102), (152, 114), (-143, 112)], "#c79352")
+    p.poly([(-152, -112), (148, -108), (146, 108), (-149, 106)], color, INK, 5)
+
+
+def names_of(prop):
+    return [s.strip() for s in prop.text.split(",") if s.strip()]
+
+
+def along(points, u):
+    """The first part of a path, u from 0 to 1, with an exact end point. Every leg takes the same time."""
+    u = clamp(u) * (len(points) - 1)
+    i = min(len(points) - 2, int(u))
+    return [*points[:i + 1], tuple(mix(a, b, u - i) for a, b in zip(points[i], points[i + 1]))]
+
+
+def linechart(p, t, prop):
+    """A line that draws itself from left to right. The numbers appear as it reaches them."""
+    sheet(p)
+    values = prop.values
+    names = [s.strip() for s in prop.text.split(",")] if prop.text else []
+    low, high = min(values), max(values)
+    top, base = -66, 48 if names else 66
+    left, right = -106, 118
+    for i in range(4):
+        y = mix(base, top, i / 3)
+        p.line([(left - 26, y), (right + 14, y)], 1.6, "#e9d6ae")
+    p.line([(left - 26, -96), (left - 26, base + 26), (right + 18, base + 26)], 5)
+    points = [(mix(left, right, i / max(1, len(values) - 1)), mix(base, top, (v - low) / (high - low) if high > low else 0.5))
+              for i, v in enumerate(values)]
+    go = ease(t, 0.15, 0.15 + prop.span)
+    path = along(points, go)
+    p.poly([*path, (path[-1][0], base + 24), (left, base + 24)], "#f6dcb4")
+    p.line(path, 12)
+    p.line(path, 6, RED)
+    slot = (right - left) / max(1, len(values) - 1)
+    for i, (x, y) in enumerate(points):
+        there = ease(go * (len(points) - 1), i - 0.06, i) if i else ease(t, 0.05, 0.2)
+        if there < 0.05:
+            continue
+        p.dot(x, y, 7.5 * there, SUN, edge=INK, width=3.4)
+        text = number(values[i])
+        # In a valley the number goes below, clear of the line.
+        valley = 0 < i < len(values) - 1 and values[i - 1] > values[i] < values[i + 1]
+        p.text(clamp(x, -118, 118), y + (17 if valley else -20), text, fitted(text, 17, slot * 0.98, 20)[1])
+        if i < len(names) and names[i]:
+            text, size, _, _ = fitted(names[i], 14, slot * 0.95, 28)
+            p.text(clamp(x, -120, 120), 91, text, size)
+
+
+def timeline(p, t, prop):
+    """Moments in order on one line. Names sit above and below in turn, so long ones have room."""
+    sheet(p)
+    names, values = names_of(prop), prop.values
+    count = max(len(names), len(values), 2)
+    left, right = (-92, 92) if count < 5 else (-106, 106)
+    go = ease(t, 0.1, 0.1 + prop.span)
+    end = mix(left - 26, right + 22, go)
+    p.line([(left - 26, 0), (end, 0)], 7)
+    if go > 0.97:
+        p.line([(right + 10, -10), (right + 23, 0), (right + 10, 10)], 6)
+    slot = (right - left) / (count - 1)
+    for i in range(count):
+        x = left + slot * i
+        on = punch((end - x) / 60) if end > x else 0
+        if on < 0.05:
+            continue
+        up = -1 if i % 2 == 0 else 1
+        p.line([(x, 0), (x, up * 26 * on)], 4)
+        p.dot(x, 0, 8.5 * on, (RED, TEAL, SUN)[i % 3], edge=INK, width=3.6)
+        q = p.local(x, up * 30, min(1, on))
+        room = min(2 * slot - 8 if count > 2 else slot, 2 * (138 - abs(x)), 130)
+        y = 0
+        if i < len(values):
+            # Years are written without separators.
+            text = f"{values[i]:.0f}" if float(values[i]).is_integer() and abs(values[i]) < 1e4 else number(values[i])
+            q.text(0, up * 11, text, fitted(text, 21, room, 26)[1], RED)
+            y = 23
+        if i < len(names):
+            text, size, _, h = fitted(names[i], 16, room, 44)
+            q.text(0, up * (y + h / 2), text, size)
+
+
+def route(p, t, prop):
+    """A journey through named places. The marker travels and each name appears on arrival."""
+    p.poly([(-146, -106), (154, -102), (152, 114), (-143, 112)], "#c79352")
+    p.poly([(-152, -112), (148, -108), (146, 108), (-149, 106)], "#a9d0c8", INK, 5)
+    for i in range(9):
+        x, y = -134 + (i * 59 + 4 * t) % 256, -94 + (i * 43) % 186
+        p.arc((x, y), (x + 5, y - 5 - sin(2 * t + i)), (x + 10, y), 2.4, "#79aea7")
+    # One wide country under every stop.
+    for grow, color, edge in ((8, "#cfe5d8", None), (0, "#ecc277", INK)):
+        p.poly([((124 + grow + 7 * sin(3 * a + 1) + 4 * sin(7 * a)) * cos(a), (80 + grow + 8 * sin(2 * a + 2) + 4 * sin(5 * a)) * sin(a))
+                for a in (i * pi / 32 for i in range(64))], color, edge, 3.6)
+    p.dot(-52, 40, 26, "#99b660", 11)
+    p.dot(46, -46, 22, "#99b660", 9)
+    names = names_of(prop)[:6]
+    count = max(2, len(names))
+    stops = [(mix(-88, 88, i / (count - 1)), (30, -26, 24, -30, 28, -22)[i]) for i in range(count)]
+    path = []
+    for i, (a, b) in enumerate(zip(stops, stops[1:])):
+        bend = -20 if i % 2 == 0 else 20
+        path += [(mix(a[0], b[0], u), mix(a[1], b[1], u) + bend * 4 * u * (1 - u) * 0.5) for u in (j / 12 for j in range(12))]
+    path.append(stops[-1])
+    go = ease(t, 0.3, 0.3 + prop.span)
+    done = along(path, go)
+    for i, (x, y) in enumerate(path[:len(done) - 1]):
+        if i % 2 == 0:
+            p.dot(x, y, 3.8, RED)
+    slot = 176 / (count - 1)
+    for i, (x, y) in enumerate(stops):
+        p.dot(x, y, 7, WHITE, edge=RED if go * (count - 1) >= i - 0.02 else INK, width=4.6)
+    for i, (x, y) in enumerate(stops[:len(names)]):
+        on = ease(go * (count - 1), i - 0.12, i) if i else 1
+        if on > 0.3:
+            text, size, w, h = fitted(names[i], 16, min(1.7 * slot if count > 2 else 130, 2 * (140 - abs(x)), 120), 34)
+            down = 1 if y > 0 else -1
+            q = p.local(x, y + down * (20 + h / 2), on)
+            q.box(0, 0, w + 14, h + 7, 6, WHITE, INK, 2.6)
+            q.text(0, 0, text, size)
+    # A map pin whose tip marks the place.
+    x, y = done[-1]
+    q = p.local(x, y - 5 * abs(sin(7 * t)) * (0 < go < 1))
+    q.poly([(0, 0), (-10, -17), (-11.5, -27), (-6, -36), (0, -38), (6, -36), (11.5, -27), (10, -17)], RED, INK, 3.4)
+    q.dot(0, -26, 4.6, WHITE)
+
+
+def versus(p, t, prop):
+    """Two sides. With two numbers they become columns that show the difference."""
+    names, values = (names_of(prop) + ["", ""])[:2], prop.values[:2]
+    sheet(p)
+    for i, color, tint in ((0, TEAL, "#d3e5d9"), (1, RED, "#f8d9c4")):
+        side = 2 * i - 1
+        come = 1 - ease(t, 0.12 * i, 0.4 + 0.12 * i)
+        if come > 0.98:
+            continue
+        # Each half slides out from the middle of the sheet.
+        inner, outer = side * 3, side * mix(142, 3, come)
+        p.poly([(inner, -102), (outer, -102), (outer, 100), (inner, 100)], tint)
+        x = side * 74
+        if come > 0.2:
+            continue
+        text, size, _, _ = fitted(names[i], 23, 96, 60)
+        if len(values) == 2:
+            top = max(abs(v) for v in values) or 1
+            up = ease(t, 0.5, 0.5 + min(1.4, prop.span))
+            tall = 104 * abs(values[i]) / top * up
+            if tall > 1:
+                p.poly([(x - 30, 54), (x - 30, 54 - tall), (x + 30, 54 - tall), (x + 30, 54)], color, INK, 4)
+            shown = count_text(values[i] * up, values[i])
+            p.text(x, 54 - tall - 15, shown, fitted(shown, 23, 124, 28)[1])
+            p.line([(x - 48, 54), (x + 48, 54)], 5)
+            text, size, _, _ = fitted(names[i], 19, 126, 36)
+            p.text(x, 78, text, size)
+        else:
+            p.text(x, -4, text, size)
+            p.line([(x - 42, 34), (x - 42 + 84 * ease(t, 0.5, 0.9), 33)], 6, color)
+    p.line([(0, -104), (0, 102)], 4)
+    on = punch(t - 0.3)
+    if on > 0.05:
+        q = p.local(0, -78 if len(values) == 2 else -4, on)
+        q.dot(0, 0, 21, SUN, edge=INK, width=4)
+        q.text(0, 0, "VS", 18)
+
+
+def count_text(now, goal):
+    """A running number written the way its final value is written, so the digits do not jump about."""
+    if abs(goal) >= 1e9:
+        return number(now)
+    places = 0 if float(goal).is_integer() else min(2, len(f"{goal:.6g}".partition(".")[2]))
+    return f"{now:,.{places}f}"
+
+
+def counter(p, t, prop):
+    """Counts up, or from the first value to the second."""
+    first, last = (prop.values[0], prop.values[1]) if len(prop.values) > 1 else (0, prop.values[0])
+    p.poly([(-126, -56), (134, -52), (132, 68), (-123, 66)], "#c79352")
+    p.poly([(-132, -62), (128, -58), (126, 62), (-129, 60)], SUN, INK, 5)
+    go = ease(t, 0.1, 0.1 + prop.span)
+    text = count_text(mix(first, last, go), last)
+    widest = max((count_text(first, last), count_text(last, last)), key=len)
+    size = fitted(widest, 62, 234, 80)[1]
+    done = t - 0.1 - prop.span
+    q = p.local(-2, -12 if prop.text else 0, 1 + (0.08 * sin(14 * done) * (1 - ease(done, 0, 0.5)) if done > 0 else 0))
+    q.text(0, 0, text, size)
+    if prop.text:
+        words, size, _, _ = fitted(prop.text, 20, 232, 26)
+        p.text(-2, 39, words, size)
+
+
 def bubble(p, t, prop):
     text, size, w, h = fitted(prop.text, 27, prop.room, 150)
     rx, ry = w / 2 + 27, h / 2 + 20
@@ -730,9 +920,18 @@ def label(p, t, prop):
 PROPS = {"tree": (tree, 105, 106, 74), "bird": (bird, 60, 40, 40), "lion": (lion, 105, 112, 96), "fire": (fire, 56, 74, 60),
          "sun": (sun, 88, 88, 88), "moon": (moon, 54, 54, 54), "cloud": (cloud, 84, 52, 50), "question": (question, 48, 88, 64),
          "idea": (idea, 100, 130, 70), "alert": (alert, 100, 80, 66), "arrow": (arrow, 82, 60, 60), "bubble": (bubble, 0, 0, 0),
-         "label": (label, 0, 0, 0), "map": (map_card, 154, 108, 112), "bars": (bars, 156, 115, 116)}
+         "label": (label, 0, 0, 0), "map": (map_card, 154, 108, 112), "bars": (bars, 156, 115, 116),
+         "linechart": (linechart, 156, 115, 116), "timeline": (timeline, 156, 115, 116), "route": (route, 156, 115, 116),
+         "versus": (versus, 156, 115, 116), "counter": (counter, 136, 65, 70)}
 GROUNDED = {"tree", "lion", "fire"}
-CARDS = {"map", "bars"}
+CARDS = {"map", "bars", "linechart", "timeline", "route", "versus", "counter"}
+# What a diagram cannot do without: names in the text, separated by commas, and numbers.
+NEEDS = {"bars": (0, 1, "The bar chart on this stage needs at least one value."),
+         "linechart": (0, 2, "The line chart on this stage needs at least two values."),
+         "timeline": (2, 2, "The timeline on this stage needs at least two moments. Write their names with commas between them, or give years."),
+         "route": (2, 0, "The route on this stage needs at least two places. Write their names with commas between them."),
+         "versus": (2, 0, "The comparison on this stage needs two names with a comma between them."),
+         "counter": (0, 1, "The counter on this stage needs a value to count to.")}
 FAR = ["sun", "moon", "cloud"]
 
 
@@ -1277,9 +1476,9 @@ def frame(stage, t, duration, size=(1920, 1080), background=None):
             down = PROPS[prop.kind][3]
             p.glow(x, y + (down - 4) * s, 74 * s, INK, 0.42, 12 * s)
             y += down * s * (1 - pop)
-        bob = 3 * sin(1.7 * t + x) if prop.kind in ("bubble", "label", "map", "bars") else 0
-        # Map routes and bars draw themselves in; the other props only need a running clock.
-        clock = age if prop.kind in ("map", "bars", "arrow") else t
+        bob = 3 * sin(1.7 * t + x) if prop.kind in CARDS | {"bubble", "label"} else 0
+        # Diagrams and arrows draw themselves in; the other props only need a running clock.
+        clock = age if prop.kind in CARDS | {"arrow"} else t
         twice(lambda pen: PROPS[prop.kind][0](pen.local(x, y + bob, s * pop), clock, spec))
 
     def play(c):
@@ -1342,7 +1541,9 @@ _scene = {}
 
 
 def flat(picture):
-    """Transparent parts show paper instead of the black that is usually stored under them."""
+    """Upright, and transparent parts show paper instead of the black that is usually stored under them."""
+    # Phones store a turned photo with a note about it. Browsers and ffmpeg follow the note, Pillow does not.
+    picture = ImageOps.exif_transpose(picture)
     if not picture.has_transparency_data:
         return picture.convert("RGB")
     picture = picture.convert("RGBA")
@@ -1354,7 +1555,7 @@ def _load(spec, duration, size, background):
     picture = None
     if background:
         with Image.open(background) as source:
-            picture = flat(ImageOps.exif_transpose(source))
+            picture = flat(source)
         picture.thumbnail((size[0] * SCALE, size[1] * SCALE * 2))
     _scene.update(stage=json.loads(spec, object_hook=lambda d: SimpleNamespace(**d)), duration=duration, size=size, background=picture)
 
@@ -1374,8 +1575,14 @@ def perform(pid, cut, shot, work, poll):
     if stage.backdrop == "asset" and not stage.background:
         raise ValueError("Pick a project image for the stage background, or choose a drawn backdrop.")
     for prop in stage.props:
-        if prop.kind == "bars" and not prop.values:
-            raise ValueError("The bar chart on this stage needs at least one value.")
+        names, numbers, problem = NEEDS.get(prop.kind, (0, 0, ""))
+        # Either is enough for a timeline, because years alone make sense.
+        if prop.kind == "timeline":
+            missing = max(len(names_of(prop)), len(prop.values)) < 2
+        else:
+            missing = len(names_of(prop)) < names or len(prop.values) < numbers
+        if problem and missing:
+            raise ValueError(problem)
         if prop.kind in ("bubble", "label") and not prop.text.strip():
             raise ValueError(f"The {prop.kind} on this stage needs text.")
     poll()

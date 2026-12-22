@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from sqlalchemy import text
 
 from video_forge import studio_store as store
-from video_forge.studio_render import FADE, MOVING, cues, import_asset, length, phrases, receipt, stamp, wrap
+from video_forge.studio_render import JOINS, MOVING, TAIL, cues, import_asset, length, phrases, played, receipt, stamp, wrap
 from video_forge.studio_store import Cut, media, uid
 
 ASSET=re.compile(r"[a-f0-9]{32}\.(?:wav|jpg|webp|png|mp4|mp3|mov|webm|m4a|jpeg)")
@@ -64,7 +64,7 @@ def subtitles(rows,fps):
 def tools(pid,cut,shots):
     """Models that made the media in use, read from the asset receipts."""
     names=[]
-    for key in dict.fromkeys(k for s in shots for k in (s.visual,s.audio) if k):
+    for key in dict.fromkeys(k for k in (*(k for s in shots for k in (s.visual,s.audio)),cut.music) if k):
         source=receipt(pid,key)["source"]
         name=source.get("model") or source.get("provider") or ""
         if name and name not in ("import",*names):
@@ -73,7 +73,11 @@ def tools(pid,cut,shots):
 
 
 def description(cut,marks,made):
-    head=cut.title+"\n"
+    page=cut.publish
+    if page.description.strip():
+        # Somebody wrote or approved this text, so it is used as it stands.
+        return (page.title.strip() or cut.title)+"\n\n"+page.description.strip()+"\n"
+    head=(page.title.strip() or cut.title)+"\n"
     if marks:
         head+="\nChapters\n"+"\n".join(marks)+"\n"
     tail=("\nThis video contains AI-generated content. Illustrations, animation and narration were created "
@@ -108,15 +112,17 @@ def otio(pid,cut,rows,revision):
                     media_references={"DEFAULT_MEDIA":ref},active_media_reference_key="DEFAULT_MEDIA")|{"metadata":{"videoforge":note or {}}}
     def frames(key,kind):
         return int(length(receipt(pid,key)["probe"],kind)[0]*fps+.01)
-    video,voice,effects,music=[],[],[],[]
+    names=dict(crossfade="Crossfade",black="Fade through black",white="Fade through white",wipe="Wipe",slide="Slide")
+    video,voice,music,effects=[],[],[],[]
+    total=sum(r["frames"] for r in rows)
     chapter=""
     for r in rows:
         s,n=r["shot"],r["frames"]
         name=f"Shot {r['number']:03}"
         note=dict(shot=s.id,line=s.line,chapter=s.chapter,motion=s.motion)
-        if s.transition=="crossfade" and video:
-            video.append(base("Transition.1","Crossfade",transition_type="SMPTE_Dissolve",
-                              in_offset=moment(0),out_offset=moment(min(FADE,n-1))))
+        if s.transition!="cut" and video:
+            video.append(base("Transition.1",names[s.transition],transition_type="SMPTE_Dissolve" if s.transition=="crossfade" else "Custom_Transition",
+                              in_offset=moment(0),out_offset=moment(max(1,min(JOINS[s.transition],n-1)))))
         if s.visual.endswith(MOVING):
             size=max(1,frames(s.visual,"video"))
             start=min(round(s.offset*fps),size-1)
@@ -132,21 +138,35 @@ def otio(pid,cut,rows,revision):
         if s.chapter and s.chapter!=chapter:
             chapter=s.chapter
             first["markers"].append(base("Marker.2",chapter,color="GREEN",comment="",marked_range=span(first["source_range"]["start_time"]["value"],1)))
-        for key,start,gain,track in ((s.audio,round(s.audio_offset*fps),s.gain,voice),(s.effect,0,s.effect_gain,effects)):
-            size=frames(key,"audio") if key else 0
-            run=max(0,min(n,size-start))
-            if run:
-                track.append(clip(key,name,start,run,size,dict(gain=gain)))
-            if run<n:
-                track.append(gap(n-run))
-    total=sum(r["frames"] for r in rows)
+        start=round(s.audio_offset*fps)
+        size=frames(s.audio,"audio") if s.audio else 0
+        run=max(0,min(n,size-start))
+        if run:
+            voice.append(clip(s.audio,name,start,run,size,dict(gain=s.gain)))
+        if run<n:
+            voice.append(gap(n-run))
+        # Effects may overlap and ring on into the next shot, so they are spread over as many tracks as they need.
+        first=round(r["start"]*fps)
+        for key,at,gain in sorted(played(s),key=lambda e:e[1]):
+            begin=first+round(at*fps)
+            size=frames(key,"audio")
+            run=min(size,first+n+round(TAIL*fps)-begin,total-begin)
+            if run<1 or begin>=first+n:
+                continue
+            track=next((x for x in effects if x[0]<=begin),None)
+            if track is None:
+                effects.append(track:=[0,[]])
+            if begin>track[0]:
+                track[1].append(gap(begin-track[0]))
+            track[1].append(clip(key,name,0,run,size,dict(gain=gain)))
+            track[0]=begin+run
     if cut.music:
         size=max(1,frames(cut.music,"audio"))
         for at in range(0,total,size):
             music.append(clip(cut.music,"Music",0,min(size,total-at),size,dict(gain=cut.music_gain)))
     tracks=[("Pictures","Video",video),("Narration","Audio",voice)]
-    if any(c["OTIO_SCHEMA"]=="Clip.2" for c in effects):
-        tracks.append(("Effects","Audio",effects))
+    for i,(end,items) in enumerate(effects,1):
+        tracks.append(("Effects" if i==1 else f"Effects {i}","Audio",items+([gap(total-end)] if end<total else [])))
     if music:
         tracks.append(("Music","Audio",music))
     children=[base("Track.1",name,kind=kind,children=items,source_range=None,effects=[],markers=[],enabled=True)
@@ -163,7 +183,12 @@ description.txt     Title, chapters, sources and AI disclosure for the upload pa
 captions.srt, .vtt  Subtitles timed to the spoken words
 chapters.txt        Chapters in YouTube format (YouTube shows them from three chapters on)
 timeline.otio       OpenTimelineIO timeline for DaVinci Resolve and other editors
-narration.wav       Narration and effects without music
+voice.wav           Narration only
+effects.wav         Sound effects only
+music.wav           Music only, already turned down under the voice
+                    The three add up to the mix in film.mp4 before its final loudness step
+publish.txt         Title, description and tags to paste into the upload page
+thumbnail.*         The chosen thumbnail. All versions are in thumbnails/
 assets/             Pictures, clips and sounds, each with a JSON receipt of how it was made
 project.json        The VideoForge project
 storyboard.json     The project with shot times
@@ -176,13 +201,41 @@ Generated content must stay disclosed as such. The LTX-2 licence and YouTube bot
 
 
 def shot_assets(s):
-    return [k for k in (s.audio,s.visual,s.effect,s.reference,*(l.asset for l in s.layers),s.stage.background if s.stage else "") if k]
+    return [k for k in (s.audio,s.visual,s.effect,s.reference,*s.references,*(x.asset for x in s.sounds),*(x.asset for x in s.layers),
+                        s.stage.background if s.stage else "") if k]
 
 
 def used(cut):
     """Assets needed to render or continue this cut. Earlier takes stay behind."""
-    keys=[cut.music,*(c.sheet for c in cut.cast)]+[k for s in cut.shots for k in shot_assets(s)]
+    page=cut.publish
+    keys=[cut.music,*(k for c in cut.cast for k in (c.sheet,*(v.asset for v in c.views))),*(e.sheet for e in cut.elements),*cut.style_bible.refs,
+          page.thumbnail,*(k for t in page.thumbnails for k in (t.asset,t.picture)),*(k for s in cut.shots for k in shot_assets(s))]
     return [k for k in dict.fromkeys(keys) if k]
+
+
+def thumbnails(out,pid,cut):
+    """The pictures for the upload page under names people can find."""
+    page=cut.publish
+    ready=[t.asset for t in page.thumbnails if t.asset]
+    if page.thumbnail:
+        path=media(pid,page.thumbnail)
+        shutil.copyfile(path,out/("thumbnail"+path.suffix))
+    if ready:
+        (out/"thumbnails").mkdir()
+    for i,key in enumerate(ready,1):
+        path=media(pid,key)
+        shutil.copyfile(path,out/"thumbnails"/f"thumbnail-{i}{path.suffix}")
+
+
+def portable(value):
+    """A receipt without the folders of this computer. Packages are made to be handed on."""
+    if isinstance(value,dict):
+        return {k:portable(v) for k,v in value.items()}
+    if isinstance(value,list):
+        return [portable(v) for v in value]
+    if isinstance(value,str) and len(value)<1000 and re.match(r"[A-Za-z]:[\\/]|/[^/\s]+/|\\\\",value):
+        return re.split(r"[\\/]",value)[-1]
+    return value
 
 
 def write(out,pid,revision,cut,rows,checks,preview):
@@ -203,12 +256,15 @@ def write(out,pid,revision,cut,rows,checks,preview):
           "chapters.txt":"\n".join(marks),"script.txt":"\n".join(s.line for s in shots),"sources.txt":cut.sources,
           "description.txt":description(cut,marks,tools(pid,cut,shots)),"README.txt":README.replace("{title}",cut.title)}
     if not preview:
+        from video_forge.studio_publish import page_text
         files["timeline.otio"]=otio(pid,cut,rows,revision)
+        text["publish.txt"]=page_text(pid,cut)
+        thumbnails(out,pid,cut)
         (out/"assets").mkdir()
         for key in used(cut):
             path=media(pid,key)
-            for item in (path,path.with_suffix(".json")):
-                shutil.copyfile(item,out/"assets"/item.name)
+            shutil.copyfile(path,out/"assets"/path.name)
+            text["assets/"+path.stem+".json"]=json.dumps(portable(receipt(pid,key)),indent=2)
     for name,data in files.items():
         text[name]=json.dumps(data,indent=2,ensure_ascii=False)
     for name,data in text.items():
@@ -270,9 +326,13 @@ def parse(raw):
     people={c.id:uid() for c in cut.cast}
     for person in cut.cast:
         person.id=people[person.id]
+    things={e.id:uid() for e in cut.elements}
+    for thing in cut.elements:
+        thing.id=things[thing.id]
     for s in cut.shots:
         s.id=uid()
         s.cast=[people[c] for c in s.cast if c in people]
+        s.elements=[things[e] for e in s.elements if e in things]
     return cut
 
 
@@ -282,14 +342,27 @@ def relink(cut,known):
     cut.music=new(cut.music)
     for person in cut.cast:
         person.sheet=new(person.sheet)
+        person.views=[v for v in person.views if v.asset in known]
+        for view in person.views:
+            view.asset=new(view.asset)
+    for thing in cut.elements:
+        thing.sheet=new(thing.sheet)
+    cut.style_bible.refs=[known[k] for k in cut.style_bible.refs if k in known]
+    page=cut.publish
+    page.thumbnail=new(page.thumbnail)
+    for thumb in page.thumbnails:
+        thumb.asset,thumb.picture=new(thumb.asset),new(thumb.picture)
+    page.thumbnails=[t for t in page.thumbnails if t.asset or t.picture]
     for s in cut.shots:
         if any(k not in known for k in shot_assets(s)):
             s.approved=False
         s.checked=new(s.checked)
         s.takes=[known[k] for k in s.takes if k in known]
-        s.layers=[l for l in s.layers if l.text or l.asset in known]
-        for l in s.layers:
-            l.asset=new(l.asset)
+        s.references=[known[k] for k in s.references if k in known]
+        s.sounds=[x for x in s.sounds if x.asset in known]
+        s.layers=[x for x in s.layers if x.text or x.mark or x.asset in known]
+        for x in (*s.sounds,*s.layers):
+            x.asset=new(x.asset)
         if s.stage:
             s.stage.background=new(s.stage.background)
         for field in ("audio","visual","effect","reference"):
@@ -329,6 +402,17 @@ def timing(words):
         and all(isinstance(t,(int,float)) and 0<=t<=1200 for t in w[1:]) for w in words)
 
 
+def origin(source):
+    """The history of a packaged asset. A field of an unexpected type would stop the film check or the export later."""
+    if not isinstance(source,dict):
+        return {}
+    kinds=dict(match=(int,float),provider=str,model=str,settings=dict)
+    source={k:v for k,v in source.items() if k not in kinds or isinstance(v,kinds[k])}
+    if not timing(source.get("words",[])):
+        del source["words"]
+    return source
+
+
 def discard(pid):
     """Remove a project whose import failed."""
     with store.session(True) as db:
@@ -361,10 +445,7 @@ def fill(pid,cut,entries,archive):
                 source={}
                 if note and note.file_size<4*1024**2:
                     source=json.loads(archive.read(note)).get("source")
-                source=source if isinstance(source,dict) else {}
-                if not timing(source.get("words",[])):
-                    del source["words"]
-                return import_asset(pid,path,"audio" if path.suffix in (".wav",".mp3",".m4a") else "visual",source)
+                return import_asset(pid,path,"audio" if path.suffix in (".wav",".mp3",".m4a") else "visual",origin(source))
             except (ValueError,AttributeError,RecursionError,zlib.error,zipfile.BadZipFile):
                 return ""
             finally:

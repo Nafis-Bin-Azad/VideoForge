@@ -1,8 +1,8 @@
 # Engineering report
 
-State on 22 December 2026, branch `feature/unified-studio`. Every number here was measured on one PC unless it is marked as an estimate.
+State on 22 December 2026, branch `feature/unified-studio`. Every number was measured on one PC (RTX 5080 with 16 GB, i9-14900K, 64 GB of memory, Windows 11) unless it is marked as an estimate.
 
-**Result.** One app now covers the whole route from topic to finished 1080p film, on this computer. Two short films were made from start to end. A 250-shot project was edited, paused, resumed, exported and imported. **A real 10 to 15 minute film with 250 different drawings has not been made yet.**
+**Result.** VideoForge goes from a topic to a finished 1080p film on this computer. All 13 local models did real work on this card. A 67-second film was made with it and inspected, a 41-second film was made from one instruction without further help, and a 14-minute test film with 160 different drawings was finished although its server was killed halfway. **A complete 10 to 15 minute episode with a good script has not been made yet.**
 
 ## Design
 
@@ -10,123 +10,147 @@ State on 22 December 2026, branch `feature/unified-studio`. Every number here wa
 | --- | --- |
 | Extend this repository. VideoForge2 projects are [imported](migration.md) and that repository is untouched. | One app, no lost work |
 | A film is one versioned document. Every save checks the revision. | Undo, history, and safe editing while a job runs |
-| One queue with one worker | The graphics card can hold one large model at a time |
+| One queue with one worker, for both engines and Ollama | The card can hold one large model at a time |
 | Each finished picture, line and clip is saved at once | Pause, cancel or a crash loses at most the current item |
-| Wan2GP runs as a separate batch program | It stays unmodified, and loading the model once serves many pictures |
-| Characters keep one reference picture | It is given to the picture model for every drawing |
+| Two engines: the existing Wan2GP, unmodified, and VideoForge's own ComfyUI | FLUX 3, LTX 2.5 and MiniMax H3 run in ComfyUI and not in this Wan2GP |
+| Engines belong to the studio's process | Windows ends them when the studio dies, also after a crash |
+| One list of models for the interface, the command line, the API and MCP | A choice for the film or one shot always beats the automatic choice |
+| Weights are read where they already are | No large file is stored twice |
 | FFmpeg makes the film from frame counts | Sound and pictures stay together over a long film |
-| UI, command line and MCP use the same local API | An assistant follows the same rules as a person |
 
-The main modules are in `backend/src/video_forge`: `studio_store` (document), `studio_jobs` (queue), `studio_providers` (models), `studio_stage` (coded animation), `studio_render` and `studio_package` (film and files), `studio_script`, `studio_research` and `studio_writers` (text), `studio_cloud` (Higgsfield approvals). The interface is in `frontend/src/app/studio`.
+The modules are in `backend/src/video_forge`: `studio_store` (document), `studio_jobs` (queue), `studio_models` and `studio_catalog` (model list, downloads, speed tests), `studio_providers` and `studio_comfy` (engines), `studio_script`, `studio_research` and `studio_writers` (text), `studio_assist` (picture check), `studio_stage` (coded animation), `studio_render` and `studio_package` (film and files), `studio_publish` (YouTube page, thumbnails, bibles) and `studio_cli`. The interface is in `frontend/src/app/studio`.
 
 ## Models
 
-| Use | Model | Why |
+Times, memory and temperatures of every model are in [Models and engines](models.md#times-on-this-computer). The choices they led to:
+
+| Use | Default | Why |
 | --- | --- | --- |
-| Pictures | FLUX.2 Klein 4B int8 | Apache-2.0, accepts reference pictures, fast |
-| Pictures without a reference | Z-Image Turbo | Apache-2.0, was already installed |
-| Clips | LTX-2.3 22B, Q4 | Was already installed and fits in 16 GB |
-| Voice | Kokoro-82M | Apache-2.0, runs on the processor, gives word times |
-| Text and picture checks | qwen3.5:9b in Ollama | Was already installed |
+| Pictures | FLUX 3 Image Klein after its licence is accepted, otherwise FLUX.2 Klein 4B | Same speed, 3.1 s. FLUX 3 kept characters and followed prompts better in the films here. |
+| Clips | LTX 2.5 | Faster and larger than LTX-2.3, which also filled 64 of 64 GB of PC memory |
+| Voice | Kokoro | 1.4 s for a 7.5 s line. Qwen3-TTS needs 59 s. |
+| Music | ACE-Step 1.5 | 3.6 s for 30 s of music |
+| Writing | `qwen3:14b` in Ollama | `gemma4:26b` took over 110 s for a single answer |
+| Checking pictures | `gemma4:26b` in Ollama | It found faults that the smaller model let pass |
 
-FLUX.2 dev and Klein 9B were rejected because their licences are non-commercial. LTX-2.3 has a revenue limit of USD 10 million and requires disclosure of AI-made video. The export writes that notice into `description.txt`.
+MiniMax H3 runs on this card, at 58 s for 107 frames, but its licence excludes several countries. It is never chosen automatically.
 
-**Downloads.** Klein 4B (3.79 GiB) and four small Qwen3 tokenizer files were added to the existing Wan2GP folder. Nothing else was downloaded as a model, copied or deleted. Details are in `C:\AI\VideoForgeStudio\inventory\audit.md`.
+## The film "Who taught the first humans to talk?"
 
-## Measurements
+Made with the `videoforge` command line only. Script and picture descriptions were written by Claude and are in [examples/who-taught-us-to-talk.json](../examples/who-taught-us-to-talk.json).
 
-RTX 5080 with 16 GB, driver 621.47, 64 GB of memory, Windows 11.
-
-### Generation
-
-| Task | Time |
+| | |
 | --- | --- |
-| Klein picture, 1344x768, no reference | 4.4 s |
-| Klein picture, one reference | 7.3 s |
-| Klein picture, two references | 10.4 s |
-| First picture of a batch, including loading | 28 to 59 s |
-| LTX clip, 768x448, 161 frames, model already loaded | 43 s |
-| LTX clip of about 5 s, including loading | 97 to 145 s |
-| Coded animation, 4 s at 1080p | 4 to 5 s |
-| Checking one picture, Ollama on the processor | 15 to 50 s |
+| Picture and sound | 67.3 s, 1920x1080, 24 fps, H.264 and AAC, -15.6 LUFS, peak -1.9 dBFS |
+| Content | 17 different drawings, three recurring characters, 3 AI clips, camera moves, narration, effects, music, captions |
+| Checks | No black, frozen or silent part. All drawings and clips were looked at. **Nobody has listened to it yet.** |
 
-### Two finished films
+| Step | Time |
+| --- | --- |
+| Narration and character sheets, including loading | 2 min |
+| 17 pictures | 2 min 3 s |
+| Picture check, older version | 1 min |
+| Three clips | 1 min 27 s |
+| Sound, music, preview, page text, thumbnails and export | 2 min 34 s |
+| **Computer time for a complete first version** | **about 9 min** |
+| Redrawing five pictures and one clip after inspection | about 4 min |
 
-| | Film 1 | Film 2 |
-| --- | --- | --- |
-| Topic | Why did humans start cooking food? | Who cooked the first dinner? |
-| Script | Local model with online research | Written by Claude from two papers, entered with the agent tools |
-| Length and shots | 54 s, 14 shots | 52 s, 14 shots |
-| First complete version | 23 min | about 12 min |
-| Later corrections | None | Two rounds, about 5 min of computer time |
-| Loudness and peak | -15.9 LUFS, -2.0 dBFS | -15.4 LUFS, -1.9 dBFS |
+Peaks: 15.7 GB on the card and 34.4 GB of PC memory, both while making clips. The hottest moment was 71 °C.
 
-Film 2 is the better example. Film 1 has weak facts from the local writer, strangers in two pictures, and one clip that freezes for its last 1.3 seconds. The code that caused the freeze and the strangers has since been corrected.
+## One instruction, no help
 
-### Long projects
+`project create "Why did ancient people fear the night?" --mode automatic --run` with online research, the local writer and 12 shots.
+
+| Run | Result |
+| --- | --- |
+| 1 | Stopped. The research step rejected every paper because none answered the whole question. |
+| 2, after correction | Finished in 15 min 22 s. No recurring character, daylight in night scenes, no clip. |
+| 3, after more corrections and with the Drawn Origins format | Finished in about 14 min. The same character in every shot, one AI clip, coded scenes, sources, page text and three thumbnails. |
+
+**The local writer is the weakest part.** The script of run 3 makes sense but barely answers its question, and mentions moths and rabbits because the papers did. Let Claude or Codex write real episodes through [MCP](agents.md) or the handoff file, and use the local writer for drafts.
+
+## Stress test
+
+One film with 160 scheduled shots, real narration and 160 different FLUX 3 drawings. The lines are simple made-up sentences, so this tests the machinery and not the story.
 
 | Test | Result |
 | --- | --- |
-| 250 shots, 15.5 min: save, open, edit during a render | 0.56 s, 0.02 s, 0.27 s |
-| Pause during the preview | Stopped after 0.6 s, then resumed to the end |
-| Preview and 1080p export of those 250 shots | About 28 s and 42 s |
-| Project zip: make, then import | 667 MB, 2.8 s and 3.2 s, nothing missing |
-| 300 shots, 7.8 min: 540p preview and 1080p export | 48 s, 94 to 111 s |
-| Sound against picture in that film | At most 0.10 ms off. 269 of 269 cuts on the exact frame. |
-| Selecting a shot in the interface with 300 shots | 0.15 s |
+| Waiting behind another film in the queue | Started by itself when that film was done |
+| 160 narration lines | 3 min 36 s |
+| 160 drawings, 1344x768 | 10 min, 3.8 s each, including loading twice |
+| Server killed after 40 drawings | Engine ended with it in 0.1 s. Database intact, 40 drawings and 160 recordings kept, job paused. |
+| Resumed | Drew only the missing 120. The first 40 files were not touched. |
+| Editing and locking shots while it was drawing | Saved in 0.9 s, kept by the running job |
+| Music, preview, page, thumbnails, 1080p export | 3 min 33 s |
+| **All work together** | **about 17 min for a film of 14 min 14 s** |
+| The film | 1920x1080, 20,492 frames, 171 MB, no quality warning |
+| Memory of the studio itself | 163 MB at the start, 168 MB at the end |
+| Highest load | 12.3 GB on the card, 24.1 GB of PC memory, 76 °C |
+| Project as a zip, then imported as a new film | 1.0 GB, 8 s and 32 s, all 160 shots there |
 
-The 250-shot project repeats the 14 shots of film 2, so its render times are lower than a film with 250 different drawings would need.
+There were no characters, clips or picture checks in this film. They cost extra time, see below.
 
-### Estimate for a 250-shot film
+Earlier tests with made-up pictures: a 250-shot film of 13 minutes was drawn as a preview in 54 s, all 18,703 frames were in place, and sound was at most 0.33 ms off. The interface stays quick with 300 shots.
 
-This is a calculation, not a test. Drawing takes about 35 minutes at 8 seconds each. Writing took 443 s for 24 shots with Ollama on the processor, which suggests about 55 minutes for 250. Checking every picture would add 1 to 3.5 hours at the same speed. Claude or Codex as writer, or Ollama on the graphics card, should shorten this a lot. Neither has been measured here.
+## Estimate for a 10 to 15 minute episode
+
+This is a calculation from the times above, not a test. For 13 minutes and 210 drawings:
+
+| Step | Time |
+| --- | --- |
+| Research and script with the local writer | 25 min |
+| Narration | 5 min |
+| Drawings with character sheets, 7.5 s each | 26 min |
+| Picture check, redrawing about half, second check | 55 min |
+| 8 clips | 8 min |
+| Music, preview, page, thumbnails, export | 6 min |
+| **Computer time** | **about 2 hours** |
+
+Without the picture check, and with a script from Claude or Codex, it is about 45 minutes. Reading the script and looking at 210 pictures yourself comes on top.
 
 ## Checks
 
-- 146 backend tests, 7 launcher tests and 89 interface tests pass, and TypeScript reports no errors.
-- An MCP client connected, listed 50 tools, and read and edited the 250-shot project. Edits to a locked shot, an unknown shot and an unsafe project name were refused.
-- A code review of all changes confirmed 40 findings. All 40 were corrected.
-- An upgrade of a copy of the live database worked.
+- 304 backend tests, 7 launcher tests, 60 interface tests and 10 browser tests pass. TypeScript has no errors and the production build works.
 
-The tests replace the models with stand-ins. Evidence that the real models work comes from the two films and the measurements above.
+- A real MCP client connected, listed 73 tools, and read and edited the 250-shot film. A wrong shot and an unsafe project name were refused.
+- Three code reviews, of the core, the media code and the interface, found 46 defects. All were corrected.
 
-## Found while making the films
+The automatic tests replace the models with stand-ins. Evidence that the real models work comes from the films and measurements above.
 
-| Problem | Correction |
+## Errors met and solutions
+
+| Problem | Solution |
 | --- | --- |
-| Clips longer than 129 frames were attached half finished | The last file from Wan2GP is used once the task has ended |
-| Strangers appeared in pictures of objects | The style text no longer mentions people for those shots. All 14 new drawings that were looked at had no people. |
-| One character was drawn twice | The text now asks for one person. 9 of 9 new drawings showed one. |
-| The picture check missed strangers | It now counts people. On five such pictures it caught four, compared with one before. It raised no false alarm on three good ones. |
-
-These are small samples from one style.
+| Research gave no facts for an ordinary question | It now collects useful parts of an answer, ranks them, forbids guesses, and searches with the plain title as well |
+| Sound models seemed to finish in 0.01 s | Wan2GP reports audio files with other words. The wrong values were deleted and measured again. |
+| The picture check approved everything | It now lists what was asked and what is drawn, then looks a second time at each complaint |
+| A clip could not be made again | It starts from the drawing it was made from |
+| Strong movement broke the drawing in a clip | Calmer descriptions of movement |
+| Thumbnails with cut-off words or a stranger | Texts come from the narration, sheets are always passed on, and you can say what you want |
+| ComfyUI could survive a crash of the studio | Windows now ends it with the studio |
+| Old addresses could start a second engine beside the queue | They are switched off and answer with the right address |
 
 ## Known limits
 
 **Not tested**
 
-- Higgsfield with a real account. No credits were spent and it is not signed in.
-- Claude Code and Codex as writers inside a production. The connection is tested with stand-ins only.
-- The new version on the installed studio (ports 3000 and 8003). All work ran on separate test ports.
-- Opening `timeline.otio` in DaVinci Resolve or another editor
-- A whole film at 1440p or 2160p
-- Sound quality by ear. Loudness, peaks and timing were measured.
+- Sound quality by ear
+- A paid Higgsfield request. No credits were spent.
+- Claude Code and Codex as writers inside a production, with a real account. The connection is tested with stand-ins.
+- Opening `timeline.otio` in another editor, and a whole film in 4K
+- An assistant outside this computer. There is no public access. The options are in [Remote use](remote.md).
 
 **Weaknesses**
 
-- The local writer makes factual mistakes. Read every script before publishing.
-- The picture check misses some errors. Look at the pictures yourself.
-- The picture model is poor at small, unusual objects. The opening shot of film 2 needed three descriptions.
-- Clothing colours vary slightly between drawings. Two characters in one picture work, more are unreliable.
+- The local writer makes factual mistakes and weak stories. Read every script before publishing.
+- The picture check misses small faults, and sometimes redraws good pictures. Look at the pictures yourself.
 - Faces can distort for a moment in AI clips.
-- Muse and ChatGPT on the web have no direct connection. They use the handoff file.
-- The older pages under **Earlier tools** were kept and not improved.
-- Python style checks still report long lines.
-
-**Ollama on this PC runs on the processor.** An update on 17 December stopped while it was installing the graphics card files. Installing Ollama again from its website should repair it. This was not changed during the work.
+- Night scenes are often too bright.
+- Kokoro uses the Python environment of LocalVideoStudio. Removing that app stops narration until `VF_VOICE_PYTHON` points elsewhere.
+- Muse has no direct connection. It can use the handoff file.
 
 ## Next steps
 
-1. Reinstall Ollama and measure writing and checking again.
-2. Install this version with `Repair_VideoForge.ps1 -Rebuild` and make one test film from the interface.
-3. Make a 3-minute film before the first full one.
+1. Install this version with `Repair_VideoForge.ps1 -Rebuild`.
+2. Listen to the finished film and choose the voice for the channel.
+3. Make a 3-minute film with Claude as the writer before the first full episode.

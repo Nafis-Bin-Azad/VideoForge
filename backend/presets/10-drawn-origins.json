@@ -21,6 +21,20 @@
     "audience": "Curious adults who like big questions told with humour",
     "cast_plan": "manual",
     "animation": "balanced",
-    "instructions": "Begin inside a moment of trouble. Explain by cause and effect. Return to the opening moment at the end. Say plainly what nobody knows. Dry humour, no lectures."
+    "performance": "balanced",
+    "subscribe": "subtle",
+    "delivery": "Warm and dry, like a friend who knows a good story",
+    "style_bible": {
+      "line": "Thick uneven black ink outlines with round ends, the same weight in every picture",
+      "palette": [
+        "warm paper",
+        "ochre",
+        "brick red",
+        "teal"
+      ],
+      "lighting": "Soft daylight outdoors, warm firelight at night",
+      "avoid": "Photographic detail, gradients, thin sketch lines, fingers and lettering of any kind"
+    },
+    "instructions": "Begin inside a moment of trouble. Explain by cause and effect. Return to the opening moment at the end. Say plainly what nobody knows. Dry humour, no lectures. Turn the story about once a minute. Use quiet real sounds: fire, wind, water, footsteps."
   }
 }

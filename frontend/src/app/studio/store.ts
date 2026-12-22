@@ -1,8 +1,11 @@
 "use client";
 import {useEffect,useState,useSyncExternalStore} from "react";
-import {api,ApiError,busy,Character,Cut,Job,newVisual,Project,Receipt,Shot,words} from "./studio";
+import {api,ApiError,busy,Character,Cut,Dossier,Job,newVisual,Project,Publish,Receipt,Shot,StyleBible,Thing,words} from "./studio";
 
-export type Patch={cut?:Partial<Cut>;shots?:Record<string,Partial<Shot>>;people?:Record<string,Partial<Character>>};
+/** Settings with fields of their own. A worker may fill some while others are being typed, so they merge one by one. */
+export type Parts={publish?:Partial<Publish>;dossier?:Partial<Dossier>;style_bible?:Partial<StyleBible>};
+const PARTS=["publish","dossier","style_bible"] as const;
+export type Patch={cut?:Partial<Cut>;shots?:Record<string,Partial<Shot>>;people?:Record<string,Partial<Character>>;things?:Record<string,Partial<Thing>>;parts?:Parts};
 /** One unsent change. Fields go through /edits, a rebuilt shot list goes through a full save. */
 type Op={patch?:Patch;build?:(cut:Cut)=>Cut;solo?:boolean};
 type Step={from:Cut;to:Cut;key:string;time:number};
@@ -16,7 +19,8 @@ const same=(a:unknown,b:unknown)=>a===b||JSON.stringify(a)===JSON.stringify(b);
 
 function merge(a:Patch,b:Patch):Patch{
   const join=<T,>(x:Record<string,T>={},y:Record<string,T>={})=>({...x,...Object.fromEntries(Object.entries(y).map(([id,change])=>[id,{...x[id],...change}]))});
-  return {cut:{...a.cut,...b.cut},shots:join(a.shots,b.shots),people:join(a.people,b.people)};
+  return {cut:{...a.cut,...b.cut},shots:join(a.shots,b.shots),people:join(a.people,b.people),things:join(a.things,b.things),
+    parts:Object.fromEntries(PARTS.filter(k=>a.parts?.[k]||b.parts?.[k]).map(k=>[k,{...a.parts?.[k],...b.parts?.[k]}]))};
 }
 export function applyPatch(cut:Cut,p:Patch):Cut{
   const shots=p.shots&&cut.shots.map(s=>{
@@ -26,10 +30,18 @@ export function applyPatch(cut:Cut,p:Patch):Cut{
     const stale="line" in change&&change.line!==s.line&&!("audio" in change);
     return {...s,...change,...(stale?{audio:""}:{})};
   });
-  // As on the server: a list sent from here never removes a design that was finished meanwhile.
-  const list=p.cut?.cast?.map(c=>({...c,sheet:c.sheet||cut.cast.find(o=>o.id===c.id)?.sheet||""}))||cut.cast;
-  const cast=p.people?list.map(c=>p.people![c.id]?{...c,...p.people![c.id]}:c):list;
-  return {...cut,...p.cut,cast,...(shots?{shots}:{})};
+  return {...cut,...p.cut,cast:list(cut.cast,p.cut?.cast,p.people),elements:list(cut.elements,p.cut?.elements,p.things),
+    ...Object.fromEntries(PARTS.filter(k=>p.parts?.[k]).map(k=>[k,{...cut[k],...p.parts![k]}])),...(shots?{shots}:{})};
+}
+/** As on the server: a list sent from here never removes a design that was finished meanwhile. */
+function list<T extends {id:string;sheet:string}>(now:T[],sent?:T[],fields?:Record<string,Partial<T>>):T[]{
+  const all=sent?.map(c=>({...c,sheet:c.sheet||now.find(o=>o.id===c.id)?.sheet||""}))||now;
+  return fields&&Object.keys(fields).length?all.map(c=>fields[c.id]?{...c,...fields[c.id]}:c):all;
+}
+/** What is sent. The route takes whole settings, so single fields are laid over the newest known copy. */
+function wire(cut:Cut,p:Patch){
+  const next=applyPatch(cut,p);
+  return {cut:{...p.cut,...(p.cut?.elements||Object.keys(p.things||{}).length?{elements:next.elements}:{}),...Object.fromEntries(PARTS.filter(k=>p.parts?.[k]).map(k=>[k,next[k]]))},shots:p.shots||{},people:p.people||{}};
 }
 
 /** Fields that differ between two versions, but only where nobody has changed them again since. */
@@ -40,15 +52,23 @@ function diff<T extends object>(from:T,to:T,now:T,skip:string[]=[]):Partial<T>{
   return out;
 }
 
-/** The same for the settings and, field by field, for the cast. */
+/** The same for the settings and, field by field, for the cast and the places and objects. */
 function settings(from:Cut,to:Cut,now:Cut):Patch{
-  const people:Record<string,Partial<Character>>={},ids=(c:Cut)=>c.cast.map(x=>x.id);
-  for(const c of to.cast){
-    const was=from.cast.find(x=>x.id===c.id),live=now.cast.find(x=>x.id===c.id),change=was&&live?diff(was,c,live,["id"]):{};
-    if(Object.keys(change).length)people[c.id]=change;
+  const cast=roster(from.cast,to.cast,now.cast),things=roster(from.elements,to.elements,now.elements),parts:Parts={};
+  for(const k of PARTS){
+    const change=diff<object>(from[k]||{},to[k]||{},now[k]||{});
+    if(Object.keys(change).length)parts[k]=change;
   }
-  const cast=same(ids(from),ids(to))?{}:{cast:[...to.cast.map(c=>now.cast.find(x=>x.id===c.id)||c),...now.cast.filter(c=>!ids(from).includes(c.id)&&!ids(to).includes(c.id))]};
-  return {cut:{...diff(from,to,now,["shots","cast"]),...cast},people};
+  return {cut:{...diff(from,to,now,["shots","cast","elements",...PARTS]),...(cast.list?{cast:cast.list}:{}),...(things.list?{elements:things.list}:{})},
+    people:cast.fields,things:things.fields,parts};
+}
+function roster<T extends {id:string}>(from:T[]=[],to:T[]=[],now:T[]=[]):{list?:T[];fields:Record<string,Partial<T>>}{
+  const fields:Record<string,Partial<T>>={},ids=(l:T[])=>l.map(x=>x.id);
+  for(const c of to){
+    const was=from.find(x=>x.id===c.id),live=now.find(x=>x.id===c.id),change=was&&live?diff(was,c,live,["id"]):{};
+    if(Object.keys(change).length)fields[c.id]=change;
+  }
+  return {fields,list:same(ids(from),ids(to))?undefined:[...to.map(c=>now.find(x=>x.id===c.id)||c),...now.filter(c=>!ids(from).includes(c.id)&&!ids(to).includes(c.id))]};
 }
 
 /** Move from one version to another on top of the current cut, keeping anything else that changed. */
@@ -147,8 +167,7 @@ export class Studio{
   }
   private push(op:Op){
     // Editing a refused shot again is a fresh try with the new value.
-    const again=this.refused.filter(r=>r.patch?.cut&&op.patch?.cut||
-      (["shots","people"] as const).some(k=>Object.keys(op.patch?.[k]||{}).some(id=>r.patch?.[k]?.[id])));
+    const again=this.refused.filter(r=>(["cut","shots","people","things","parts"] as const).some(k=>Object.keys(op.patch?.[k]||{}).some(id=>(r.patch?.[k] as Record<string,unknown>|undefined)?.[id]!==undefined)));
     if(again.length){
       this.refused=this.refused.filter(r=>!again.includes(r));
       op={...op,patch:[...again.map(r=>r.patch!),op.patch!].reduce(merge)};
@@ -170,6 +189,8 @@ export class Studio{
     this.listeners.forEach(fn=>fn());
   };
   edit=(change:Partial<Cut>)=>this.patch({cut:change},Object.keys(change).join());
+  thing=(id:string,change:Partial<Thing>)=>this.patch({things:{[id]:change}},id+Object.keys(change).join());
+  part=(name:keyof Parts,change:object)=>this.patch({parts:{[name]:change}},name+Object.keys(change).join());
   change=(id:string,change:Partial<Shot>)=>{
     const now=this.view.cut.shots.find(s=>s.id===id);
     if(!now||now.approved&&!("approved" in change))return;
@@ -218,7 +239,11 @@ export class Studio{
       this.sending=op;
       this.emit();
       try{
-        const next=op.build?await this.put(op.build):await api<Project>(this.path+"/edits","POST",{cut:op.patch!.cut||{},shots:op.patch!.shots||{},people:op.patch!.people||{}});
+        // These go out whole. A job or an agent may have filled other fields a moment ago, so mine go on top of the newest.
+        if(Object.keys(op.patch?.things||{}).length||Object.keys(op.patch?.parts||{}).length)this.accept(await api<Project>(this.path));
+        // Single edits never erase a picture of a place or object, so taking one away needs a full save.
+        const erases=Object.values(op.patch?.things||{}).some(c=>c.sheet==="");
+        const next=op.build||erases?await this.put(op.build||(c=>applyPatch(c,op.patch!))):await api<Project>(this.path+"/edits","POST",wire(this.server.cut,op.patch!));
         this.accept(next);
         this.ops=this.ops.filter(o=>o!==op);
         this.sending=undefined;
@@ -236,7 +261,7 @@ export class Studio{
         this.ops=this.ops.filter(o=>o!==op);
         if(!op.build){
           const now=await this.refresh().then(()=>this.server.cut).catch(()=>undefined);
-          const {cut={},shots={},people={}}=op.patch!;
+          const {cut={},shots={},people={},things={},parts:own={}}=op.patch!;
           // A character added in this same change only exists together with the new list.
           const added=(id:string)=>!!cut.cast?.some(c=>c.id===id)&&!now?.cast.some(c=>c.id===id);
           const fresh=Object.fromEntries(Object.entries(people).filter(([id])=>added(id)));
@@ -246,7 +271,11 @@ export class Studio{
             ...cast.filter(([id])=>!now||now.cast.some(c=>c.id===id)).map(([id,c])=>({patch:{people:{[id]:c}}})),
           ];
           const known=parts.length;
-          if(Object.keys(cut).length)parts.push({patch:{cut,people:fresh}});
+          for(const k of PARTS)if(own[k])parts.push({patch:{parts:{[k]:own[k]}}});
+          const listed=(id:string)=>!!cut.elements?.some(c=>c.id===id);
+          for(const [id,c] of Object.entries(things))if(!listed(id))parts.push({patch:{things:{[id]:c}}});
+          // One by one, so a refused setting never holds back the others.
+          for(const k of Object.keys(cut) as (keyof Cut)[])parts.push({patch:{cut:{[k]:cut[k]},...(k==="cast"?{people:fresh}:{}),...(k==="elements"?{things:Object.fromEntries(Object.entries(things).filter(([id])=>listed(id)))}:{})}});
           parts.forEach(p=>{p.solo=op.solo});
           // Find the one change that was refused, so the rest of the work is still saved.
           if(parts.length>1||known<count)this.ops.unshift(...parts);
@@ -337,12 +366,60 @@ export class Studio{
     if(!now||now.approved)throw new Error("The shot was "+(now?"approved":"removed")+" during the upload, so the file was not attached.");
     this.change(id,use(now,done.key,Number(done.probe.format.duration)||0));
   };
+  /** Ask the engine for a change it makes itself, for example a copied picture or a built-in sound. */
+  request=async<T extends Project>(path:string,body:unknown)=>{
+    if(!await this.flush())throw new Error("Save the open changes first. "+(this.notice?.text||""));
+    const next=await api<T>(this.path+path,"POST",body);
+    this.accept(next);
+    this.emit();
+    return next;
+  };
+  /** The key of a picture inside this film. One from elsewhere is copied in first. */
+  bring=async(from:{project:string;asset:string;url:string})=>{
+    if(from.project===this.server.id)return from.asset;
+    const r=await fetch(from.url);
+    if(!r.ok)throw new Error("That picture could not be read.");
+    return (await this.upload("visual",new File([await r.blob()],from.asset))).key;
+  };
   picture=(id:string,file:File)=>this.attach(id,file,"visual",newVisual);
 }
 
 export function useStudio(studio:Studio){
   return useSyncExternalStore(studio.subscribe,studio.snapshot,studio.snapshot);
 }
+
+/** Every job in the studio, asked for once and shared by all pages. */
+let everything:Job[]=[],known=false,jobTimer:ReturnType<typeof setTimeout>|undefined;
+const watchers=new Set<()=>void>();
+const NONE:Job[]=[];
+export async function loadJobs(){
+  const next=await api<Job[]>("/jobs?limit=100").catch(()=>undefined);
+  if(next&&(!known||!same(next,everything))){everything=next;known=true;watchers.forEach(f=>f())}
+}
+function pollJobs(){
+  clearTimeout(jobTimer);
+  if(!watchers.size)return;
+  jobTimer=setTimeout(()=>void (typeof document!=="undefined"&&document.hidden?Promise.resolve():loadJobs()).finally(pollJobs),everything.some(busy)?1500:6000);
+}
+const joinJobs=(fn:()=>void)=>{
+  watchers.add(fn);
+  if(watchers.size===1){void loadJobs();pollJobs()}
+  return ()=>{watchers.delete(fn);if(!watchers.size){clearTimeout(jobTimer);known=false;everything=[]}};
+};
+export const useJobs=()=>useSyncExternalStore(joinJobs,()=>everything,()=>NONE);
+/** Pause, resume, stop or repeat a job from any page. */
+export async function controlJob(id:string,operation:string){
+  const job=await api<Job>(`/jobs/${id}/${operation}`,"POST");
+  await loadJobs();pollJobs();
+  return job;
+}
+/** Start something that does not belong to a film, and show it in the queue at once. */
+export async function submit(path:string,body:unknown){
+  const job=await api<Job>(path,"POST",body);
+  await loadJobs();pollJobs();
+  return job;
+}
+
 /** Load a value once and keep it fresh on request. */
 export function useLoad<T>(load:()=>Promise<T>,deps:unknown[]):{value?:T;error:string;again:()=>void}{
   const [state,set]=useState<{value?:T;error:string}>({error:""});

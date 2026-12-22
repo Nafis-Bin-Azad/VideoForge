@@ -23,6 +23,18 @@
     "captions": "words",
     "audience": "People scrolling on a phone",
     "animation": "rich",
+    "performance": "fast",
+    "delivery": "Quick and lively, without shouting",
+    "style_bible": {
+      "line": "Thick uneven black ink outlines with round ends, the same weight in every picture",
+      "palette": [
+        "warm paper",
+        "ochre",
+        "brick red",
+        "teal"
+      ],
+      "avoid": "Photographic detail, gradients, thin sketch lines, fingers and lettering of any kind"
+    },
     "instructions": "The first five words must stop the scroll. One idea only. Finish on the answer, then one short invitation."
   }
 }

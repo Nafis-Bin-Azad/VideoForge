@@ -6,9 +6,9 @@ from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlalchemy import text
 
-from video_forge import studio_store as store, studio_jobs as jobs, studio_cloud as cloud
+
+from video_forge import studio_store as store, studio_jobs as jobs, studio_cloud as cloud, studio_catalog as catalog
 from video_forge.app import create_app
 from video_forge.config import get_settings
 from video_forge.core.models.base import Base
@@ -19,6 +19,7 @@ def client(tmp_path,monkeypatch):
     monkeypatch.setattr(get_settings().storage,"db_path",str(tmp_path/"db.sqlite"))
     monkeypatch.setattr(store,"MEDIA",tmp_path/"assets")
     monkeypatch.setattr(store,"LEGACY",tmp_path/"empty")
+    monkeypatch.setattr(catalog,"usable",lambda:{"flux2_klein_4b","z_image","ltx2_22B_distilled_gguf_q4_k_m"})
     Base.metadata.create_all(store.engine())
     jobs.recover()
     return TestClient(create_app(),base_url="http://127.0.0.1:8003/api/studio")
@@ -238,7 +239,7 @@ def test_pasted_script_gets_characters_pictures_and_partial_preview(client,monke
     p=client.post("projects",json=dict(title="Pasted",shots=[dict(line="Ori waits by the fire tonight.") for _ in range(3)])).json()
     monkeypatch.setattr(script,"propose_cast",lambda cut,context:[store.Character(name="Ori",look="red scarf")])
     seen=[]
-    def plan(cut,targets,progress):
+    def plan(cut,targets,progress,*_):
         seen.append([c.name for c in cut.cast])
         return {s.id:dict(prompt="Ori waits by a fire",cast=[cut.cast[0].id]) for s in cut.shots}
     monkeypatch.setattr(script,"plan",plan)

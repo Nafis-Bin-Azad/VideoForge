@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import logging
 import os
+import re
 import time
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
@@ -188,6 +190,12 @@ def create_app() -> FastAPI:
             return JSONResponse(status_code=403,content={"detail":"Local requests only"})
         if request.url.path.rstrip("/")=="/api/admin/reset-data":
             return JSONResponse(status_code=403,content={"detail":"Studio data reset is disabled"})
+        if request.method=="POST" and re.fullmatch(
+            r"/api/(generation/(image|video)|pipeline/(run|scene|projects/[^/]+/regenerate-stage))/?",request.url.path
+        ):
+            # These start an engine beside the queue. Two loaded models would not fit on the graphics card.
+            return JSONResponse(status_code=410,content={"detail":"This address starts an engine outside the studio queue and is switched off. "
+                "Use /api/studio/projects/{id}/jobs, see docs/API.md"})
         return await call_next(request)
 
     if settings.debug:
@@ -229,12 +237,16 @@ def create_app() -> FastAPI:
     )
 
     from video_forge.api.routes import studio
-    from video_forge.api.routes import studio_package, studio_writers, studio_library
+    from video_forge.api.routes import studio_package, studio_writers, studio_library, studio_catalog
     # Package routes come first. The general export route would claim their addresses.
     app.include_router(studio_package.router,prefix="/api/studio",tags=["studio"])
     app.include_router(studio.router,prefix="/api/studio",tags=["studio"])
     app.include_router(studio_writers.router,prefix="/api/studio",tags=["studio"])
     app.include_router(studio_library.router,prefix="/api/studio",tags=["studio"])
+    app.include_router(studio_catalog.router,prefix="/api/studio",tags=["studio"])
+    if importlib.util.find_spec("video_forge.api.routes.studio_publish"):
+        from video_forge.api.routes import studio_publish
+        app.include_router(studio_publish.router,prefix="/api/studio",tags=["studio"])
     app.include_router(trends.router, prefix="/api/trends", tags=["trends"])
     app.include_router(research.router, prefix="/api/research", tags=["research"])
     app.include_router(ideas.router, prefix="/api/ideas", tags=["ideas"])

@@ -66,6 +66,7 @@ asyncio_default_fixture_loop_scope = "function"
 
 [project.scripts]
 video-forge = "video_forge.cli:app"
+videoforge = "video_forge.studio_cli:run"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/video_forge"]

@@ -7,6 +7,19 @@
     "target_shots": 160,
     "style": "Flat 2D cartoon illustration, thick uneven black ink outlines, expressive stick-figure people with round white heads and thin limbs, simple bold shapes, light blue-grey paper, palette of teal, orange and deep violet.",
     "audience": "Curious teenagers and adults",
-    "instructions": "Start with something the viewer can notice at home. Show the experiment before the conclusion. Use everyday objects for scale. Say how certain the evidence is."
+    "performance": "balanced",
+    "delivery": "Curious and unhurried",
+    "style_bible": {
+      "line": "Thick uneven black ink outlines with round ends, the same weight in every picture",
+      "palette": [
+        "light blue-grey paper",
+        "teal",
+        "orange",
+        "deep violet"
+      ],
+      "lighting": "Clean even light",
+      "avoid": "Photographic detail, gradients, thin sketch lines, fingers and lettering of any kind"
+    },
+    "instructions": "Start with something the viewer can notice at home. Show the experiment before the conclusion. Use everyday objects for scale. Say how certain the evidence is. Let the experiment be heard: drops, clicks, bubbles."
   }
 }

@@ -5,9 +5,14 @@ Turn `VideoForge` into a reliable autonomous short-movie maker that can research
 
 ## Non-negotiable architecture
 - Rename the product consistently to `VideoForge`.
-- Wan2GP is the primary and intended full media backend.
-- Remove or quarantine legacy ComfyUI assumptions, code paths, logs, and docs unless a temporary compatibility shim is explicitly required during migration.
-- Codex GPT-5.4 is the default high-level planner, writer, reviewer, prompt refiner, and retry diagnostician.
+- The product is the studio: the local web app, its API, the MCP tools and the `videoforge` command line. All of them use one queue. The older `video-forge` command line stays only for the automation contract below.
+- `videoforge` is the main command. On Windows run `.\videoforge.cmd`. See `docs/CLI.md`.
+- Two local media engines are supported: the owner's Wan2GP installation, which stays unmodified, and VideoForge's own ComfyUI (`studio_comfy.py`). `studio_models.py` is the one list of models and says which engine runs each.
+- The two engines never run at the same time, and never beside a loaded Ollama model. Every generation goes through the one queue.
+- Local is the default. A cloud request needs the owner's approval of the exact text and a credit limit, every time. Never fall back to the cloud automatically.
+- Only the owner accepts model licences. Never use, install or benchmark a gated model before that.
+- Do not mix the VideoForge engine with an unrelated ComfyUI on port 8188, and do not add custom nodes to it.
+- Codex GPT-5.4 is the default high-level planner, writer, reviewer, prompt refiner, and retry diagnostician for work on this repository. Inside the studio each film has its own `writer`, and the default is local Ollama.
 - A local Ollama coding model should be used for routine local coding/support tasks when it clearly saves time, but Codex remains the final planner/reviewer for architecture and tricky fixes.
 - Support three creation modes across product and automation: `trend`, `user_idea`, and `anime`.
 - For durations above 20 seconds, generate a story timeline, split it into clips, preserve character/location continuity, and stitch into one movie.
@@ -27,7 +32,7 @@ Never stop at planning if implementation is possible in the same cycle.
 
 ## Priority order
 1. Core media pipeline correctness
-2. Wan2GP install/model detection and selection UX
+2. Engine and model detection and selection UX (Wan2GP and ComfyUI)
 3. Multi-clip timeline and stitching behavior
 4. Night automation and reporting
 5. UI clarity and control fixes
@@ -42,7 +47,7 @@ Never stop at planning if implementation is possible in the same cycle.
   - length: `20 sec`, `1 min`, `2 min`, `3 min`, `5 min`
 - If length is above `20 sec`, explain that VideoForge will create multiple story-driven clips and stitch them.
 - Keep startup/runtime logs short and useful.
-- Do not dump giant Wan2GP help text or legacy ComfyUI noise into normal logs.
+- Do not dump giant Wan2GP help text or ComfyUI startup output into normal logs. Engine output belongs in the job's own log.
 - Do not pre-create empty folders. Create directories only when content is ready to be written.
 
 ## OpenClaw agent structure
@@ -65,7 +70,7 @@ Preferred automation entrypoints:
 - `video-forge nightly-run`
 - `video-forge morning-report`
 
-If those commands do not exist yet, create them before expanding automation.
+These three commands exist in the older command line, `backend\.venv\Scripts\video-forge.exe`. They use the older pipeline and its own job list, not the studio queue. Never let them use the graphics card while the studio is working. For an unattended studio film use `videoforge project create ... --mode automatic --run`.
 
 ## Logging and status notes
 Keep a small paper trail inside the repo:
@@ -83,6 +88,13 @@ Fallbacks:
 - `qwen3:8b` for speed-sensitive utility tasks
 - `gemma3:12b` if Qwen is unavailable
 Use Codex GPT-5.4 for final reasoning, reviews, architecture, story generation, prompt refinement, and retry diagnosis.
+
+## Safety while working
+- Never write to the owner's live data: `C:\AI\VideoForgeStudio` and `backend\data`. Tests set `VIDEOFORGE_STUDIO` and the database to temporary paths.
+- Do not stop processes you did not start.
+- The studio has no login. Keep it on `127.0.0.1`. See `docs/remote.md`.
+- Approved shots are locked. Workers write through `studio_store.mutate`.
+- Never claim that mocked generation works, and never make up a measurement.
 
 ## Implementation heuristics
 - Prefer adapting existing code when it already covers 70 percent of the requirement.

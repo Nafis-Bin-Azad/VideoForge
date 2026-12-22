@@ -1,0 +1,156 @@
+{
+  "title": "Who Taught the First Humans to Talk?",
+  "preset": "ink-explainer",
+  "target_seconds": 62,
+  "target_shots": 17,
+  "mode": "automatic",
+  "performance": "balanced",
+  "sources": "Nobody knows when language began. It left no direct traces. In 1866 the Linguistic Society of Paris banned debates about its origin. [1]\nVervet monkeys give different alarm calls for leopards, eagles and snakes. [2]\nFrom 1977, deaf children who had only used gestures at home met in a new school in Managua, Nicaragua. A new sign language emerged among them. [3]\nYounger children who joined later made that language more complex. [4]\nNot everyone agrees that it grew without any outside influence. [3]\n\n[1] Origin of language, Wikipedia, https://en.wikipedia.org/wiki/Origin_of_language\n[2] Seyfarth, Cheney and Marler 1980, Monkey responses to three different alarm calls, Science, https://doi.org/10.1126/science.7433999\n[3] Nicaraguan Sign Language, Wikipedia, https://en.wikipedia.org/wiki/Nicaraguan_Sign_Language\n[4] Senghas, Kita and Ozyurek 2004, Children creating core properties of language, Science 305, 1779-1782, https://doi.org/10.1126/science.1100199",
+  "settings": {
+    "audience": "Curious adults without background knowledge",
+    "style": "Hand-drawn ink cartoon, thick wobbly black outlines, flat muted colours on warm off-white paper, simple round heads with dot eyes, uneven felt-pen lines, a vignette of colour that ends in rough edges.",
+    "cast_plan": "invent",
+    "cast": [
+      {
+        "name": "Bram",
+        "look": "A stocky early human man",
+        "hair": "messy short black hair",
+        "face": "round pale head, two black dot eyes, small mouth",
+        "clothing": "a rough brown fur tunic with one shoulder strap, bare feet",
+        "body": "short and wide",
+        "palette": [
+          "brown",
+          "black"
+        ]
+      },
+      {
+        "name": "Suri",
+        "look": "A slim early human woman",
+        "hair": "one long dark braid over the shoulder",
+        "face": "round pale head, two black dot eyes, thin raised eyebrows",
+        "clothing": "an ochre yellow hide dress with a teal shell necklace, bare feet",
+        "body": "a little taller than the man",
+        "palette": [
+          "ochre",
+          "teal"
+        ]
+      },
+      {
+        "name": "Mr Lopez",
+        "look": "A thin school teacher of the nineteen seventies",
+        "hair": "short messy black hair",
+        "face": "round pale head, round black glasses, two black dot eyes",
+        "clothing": "an open green cardigan over a white shirt, dark grey trousers, brown shoes",
+        "body": "tall and thin",
+        "palette": [
+          "green",
+          "dark grey"
+        ]
+      }
+    ],
+    "animation": "rich",
+    "subscribe": "subtle",
+    "captions": "words",
+    "voice_speed": 1.07,
+    "online_research": false,
+    "music_gain": 0.06
+  },
+  "shots": [
+    {
+      "line": "A lion is standing behind your friend. And you have no words.",
+      "chapter": "The lion",
+      "important": true,
+      "prompt": "Wide shot in tall yellow grass. Suri stands on the left, facing the viewer, calmly holding a basket of berries. A large lion with a dark mane stands right behind Suri. On the far right Bram stares at the lion in horror with both hands on his cheeks. One lion, two people.",
+      "sound_note": "low heartbeat"
+    },
+    {
+      "line": "So you point. You scream. You do the lion.",
+      "clip": true,
+      "prompt": "Medium shot. Bram alone in yellow grass, imitating a lion with both hands raised as claws, mouth wide open, knees bent. Pale sky. No other person and no animal.",
+      "video_prompt": "The man slowly opens his mouth into a big roar and moves both raised hands gently up and down like paws. His feet stay on the ground, his body stays in place."
+    },
+    {
+      "line": "Your friend thinks it is a dance.",
+      "prompt": "Medium shot in tall yellow grass. Suri dances happily on the left with both arms up like claws, a basket of berries on the ground beside her. On the right the face of a lion with a dark mane peeks out of the tall grass and watches her with raised eyebrows. One woman, one lion.",
+      "sound_note": "pop"
+    },
+    {
+      "line": "So who taught the first humans to talk?",
+      "chapter": "The question",
+      "important": true,
+      "prompt": "Wide shot. Bram and Suri sit side by side on a log in front of a big empty flat rock wall like two pupils in a classroom, waiting. A pointer stick leans against the rock, but there is no teacher. Exactly two people."
+    },
+    {
+      "line": "In eighteen sixty-six, scholars in Paris simply banned the question.",
+      "prompt": "Interior, eighteen-hundreds meeting room. Three grumpy old men with grey beards and black tailcoats sit behind a long wooden table, the one in the middle slams a wooden gavel down. Tall window with grey light. Exactly three people.",
+      "sound_note": "impact"
+    },
+    {
+      "line": "Fair enough. Words leave no bones.",
+      "prompt": "Museum cross-section of the ground, seen from the side like a slice of cake: a thin strip of green grass on top, below it thick horizontal layers of brown and ochre earth. Buried in the layers lie an animal skull with a long snout, a chipped grey flint hand axe and a few bones. In the centre one large empty hollow in the shape of a speech bubble with a small pointed tail, dark inside. Lifeless things only, no faces, no people.",
+      "sound_note": "page turn"
+    },
+    {
+      "line": "Vervet monkeys have one alarm for leopards, another for eagles, another for snakes.",
+      "chapter": "The clues",
+      "prompt": "Wide shot of one acacia tree. A small grey vervet monkey with a black face sits on a branch and shouts. Below on the left a leopard creeps through grass, in the sky on the right an eagle glides, at the foot of the tree a green snake curls. One monkey, one leopard, one eagle, one snake. No people.",
+      "sound_note": "bird chirp"
+    },
+    {
+      "line": "But no monkey ever asked how your day was.",
+      "prompt": "Two grey vervet monkeys with black faces sit at opposite ends of a branch in silence, looking away from each other, awkward. Large empty pale sky. No people."
+    },
+    {
+      "line": "The best clue is younger. Nicaragua, the nineteen seventies.",
+      "chapter": "The school",
+      "prompt": "Wide shot of a small white school building with a red tiled roof under palm trees, a green volcano behind it, a dusty yard in front. Bright warm morning light. No people, no writing.",
+      "transition": "crossfade"
+    },
+    {
+      "line": "Deaf children with no shared language met at a new school.",
+      "prompt": "Wide shot of a sunny school yard. Five children in simple nineteen-seventies clothes stand apart from each other, shy and curious, each looking at the others. Two girls with dark pigtails, three boys with short dark hair. White wall and palm tree behind them. Exactly five children."
+    },
+    {
+      "line": "The teachers tried spoken Spanish. It mostly failed.",
+      "prompt": "Classroom. Mr Lopez stands and points at his own wide open mouth. Three children with short dark hair at wooden desks look at him, completely confused, heads tilted. Empty green board. One adult, three children, no writing."
+    },
+    {
+      "line": "But in the yard, the children traded home-made signs.",
+      "clip": true,
+      "important": true,
+      "prompt": "Medium shot in a sunny school yard. A girl with dark pigtails and a red dress and a boy with short dark hair and a blue shirt face each other and talk with their hands, fingers clearly shaped, both smiling. White wall behind them. Exactly two children.",
+      "video_prompt": "The girl moves both hands to make signs, the boy watches and answers with his hands, then both laugh."
+    },
+    {
+      "line": "Smaller children joined, and made it faster and richer.",
+      "prompt": "Wide shot of the school yard. Four small children sit in a circle on the ground, all talking with raised hands at once, lively, small motion lines around the hands. A palm tree and a white wall behind them. Exactly four children.",
+      "sound_note": "soft whoosh"
+    },
+    {
+      "line": "Soon it was a real language. And no adult had taught it.",
+      "important": true,
+      "prompt": "Wide shot of a sunny school yard with a white wall and a palm tree. In front on the left Mr Lopez stands and watches, mouth open in amazement, holding a small notebook. On the right, some distance away, three children with dark hair stand in a small circle facing each other, their hands raised in front of their chests as they talk in sign language, laughing. One adult, three children.",
+      "sound_note": "bell"
+    },
+    {
+      "line": "So maybe it always began like that. Without a teacher.",
+      "chapter": "The answer",
+      "transition": "crossfade",
+      "prompt": "Night. Wide shot of a shallow cave with a small campfire. Bram and Suri sit on opposite sides of the fire and look at each other. Pale moon in a dark blue sky. Exactly two people."
+    },
+    {
+      "line": "Just two people who badly needed to understand each other.",
+      "clip": true,
+      "important": true,
+      "prompt": "Night, medium shot at a campfire. Bram on the left points up at the moon with one finger. Suri on the right copies him and points at the moon too, both smile. Orange glow on their faces, dark blue sky. Exactly two people.",
+      "video_prompt": "The man points at the moon again and nods, the woman copies the gesture and smiles, the flames flicker."
+    },
+    {
+      "line": "And soon, hopefully, a word for lion.",
+      "important": true,
+      "pause": 1.2,
+      "prompt": "Night. Wide shot of the campfire. Bram and Suri sit close together beside the small fire and proudly shake hands. Behind them, from the dark grass, the big face of a lion with a dark mane looks over their heads, polite and curious. Two people, one lion.",
+      "sound_note": "drum hit"
+    }
+  ]
+}

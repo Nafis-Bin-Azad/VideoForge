@@ -2,6 +2,7 @@ import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from typing import get_args
 
 import pytest
@@ -61,6 +62,46 @@ def test_props_pop_in_and_stay_in_frame(kind):
     for w,h in ((960,540),(540,960)):
         x,y,s,*_=stage.placed(prop,w,h,None,[])
         assert 0<x<w and 0<y<h and s<=4
+
+
+DIAGRAMS={"bars":("a, b, c",[3,-1,1200]),"linechart":("1900, 1950, 2000",[3,18,64]),"timeline":("Fire, Farming, Steam",[-400000,-9000,1712]),
+          "route":("London, Cairo, Mumbai",[]),"versus":("Lion, House cat",[190,4.5]),"counter":("people",[8100])}
+
+
+@pytest.mark.parametrize("kind",DIAGRAMS)
+def test_diagrams_build_up_and_then_hold(kind):
+    """Plain objects stand in for Prop, so this also runs before the project format knows a new kind."""
+    text,values=DIAGRAMS[kind]
+    def at(t,**k):
+        prop=SimpleNamespace(**(dict(kind=kind,x=.5,y=.48,size=2,at=0,text=text,values=values)|k))
+        # Paper has little else going on, so what changes is the diagram.
+        return stage.frame(SimpleNamespace(backdrop="paper",background="",actors=[],props=[prop]),t,4,SMALL)
+    empty=stage.frame(Stage(),3.8,4,SMALL)
+    assert difference(at(3.8),empty)>8
+    build,rest=difference(at(.5),at(1.6)),difference(at(3.3),at(3.5))
+    assert build>2*rest
+    # Later text and values make a different picture.
+    if values:
+        assert difference(at(3.8),at(3.8,values=[v*2+7 for v in values[::-1]]))>.2
+    assert difference(at(3.8),at(3.8,text="x, y, z"))>.1
+    for size in ((960,540),(540,960)):
+        x,y,s,*_=stage.placed(SimpleNamespace(kind=kind,x=1,y=0,size=4,text=text),*size,None,[])
+        half,up,down=stage.PROPS[kind][1:]
+        assert x+half*s<=size[0] and x-half*s>=0 and y-up*s>=0 and y+down*s<=size[1]
+
+
+def test_running_numbers_end_exactly():
+    assert stage.count_text(12.5,12.5)=="12.5" and stage.count_text(3,12.5)=="3.0" and stage.count_text(1234567,1234567)=="1,234,567"
+    assert stage.along([(0,0),(10,0),(10,10)],.75)==[(0,0),(10,0),(10,5)] and stage.along([(0,0),(4,4)],1)[-1]==(4,4)
+
+
+def test_diagrams_say_what_they_miss(tmp_path):
+    for kind,text,values,message in (("linechart","",[1],"two values"),("timeline","Fire",[],"two moments"),("route","London",[],"two places"),
+                                     ("versus","Lion",[1,2],"two names"),("counter","people",[],"count to")):
+        prop=SimpleNamespace(kind=kind,text=text,values=values)
+        shot=SimpleNamespace(stage=SimpleNamespace(backdrop="paper",background="",props=[prop]))
+        with pytest.raises(ValueError,match=message):
+            stage.perform(PID,Cut(title="x"),shot,tmp_path,lambda: None)
 
 
 def test_people_can_pop_in_at_any_size():

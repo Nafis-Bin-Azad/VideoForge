@@ -1,11 +1,11 @@
 """Cast, library, writers, visuals and standalone tools with no GPU."""
-from pathlib import Path
+import subprocess
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from video_forge import studio_library as library, studio_providers as providers, studio_script as script
+from video_forge import studio_catalog as catalog, studio_jobs as jobs, studio_library as library, studio_providers as providers, studio_script as script
 from video_forge import studio_settings as settings, studio_store as store, studio_tools as tools, studio_writers as writers
 from video_forge.app import create_app
 from video_forge.config import get_settings
@@ -113,6 +113,9 @@ def test_vision_falls_back_when_writer_cannot_see(monkeypatch):
     ]} if path == "/api/tags" else {})
     monkeypatch.setattr(writers.settings, "load", lambda: {"ollama_model": "", "vision_model": ""})
     assert writers.model() == "qwen3:14b"
+    assert writers.vision_model() == "gemma4:26b"
+    monkeypatch.setattr(writers, "installed", lambda: ["qwen3:14b", "qwen3.5:9b"])
+    monkeypatch.setattr(writers, "ollama_json", lambda path: {"models": [{"name": "qwen3:14b", "size": 9}, {"name": "qwen3.5:9b", "size": 6}]})
     assert writers.vision_model() == "qwen3.5:9b"
 
 
@@ -133,19 +136,26 @@ def test_generate_and_animate_tools(client, tmp_path, monkeypatch):
     still = tmp_path / "still.png"
     clip = tmp_path / "clip.mp4"
     Image.new("RGB", (64, 36), "white").save(still)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=white:s=64x36:d=1", str(clip)], check=True)
+    seen = []
 
     def fake_batch(pid, tasks, work, on_step, on_asset, poll):
-        src = still if tasks[0].get("image_mode") else clip
-        if not src.exists():
-            import subprocess
-            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=white:s=64x36:d=1", str(clip)], check=True)
-        on_asset(0, __import__("video_forge.studio_render", fromlist=["import_asset"]).import_asset(pid, src, "visual"))
+        seen.append(tasks[0])
+        on_asset(0, providers.import_asset(pid, still if tasks[0].get("image_mode") else clip, "visual"))
         return {}
 
     monkeypatch.setattr(providers, "wan_batch", fake_batch)
-    drawn = client.post("tools/image", json={"prompt": "A stick figure holds a shoe"}).json()
-    assert drawn["key"].endswith((".png", ".jpg", ".webp"))
-    moved = client.post("tools/animate", json={"project": drawn["project"], "image": drawn["key"], "prompt": "The figure lifts the shoe"}).json()
-    assert moved["key"]
+    monkeypatch.setattr(catalog, "usable", lambda: {"flux2_klein_4b", "ltx2_22B_distilled_gguf_q4_k_m"})
+    monkeypatch.setattr(jobs, "ROOT", tmp_path)
+
+    def finished(answer):
+        assert answer.status_code == 200, answer.text
+        jobs.execute(jobs.next_job())
+        return client.get("jobs/" + answer.json()["id"]).json()["assets"][0]
+
+    drawn = finished(client.post("tools/image", json={"prompt": "A stick figure holds a shoe"}))
+    assert drawn["key"].endswith(".png") and "ink cartoon" in seen[0]["prompt"]
+    moved = finished(client.post("tools/animate", json={"project": drawn["project"], "image": drawn["key"], "prompt": "The figure lifts the shoe"}))
+    assert moved["key"].endswith(".mp4") and seen[1]["image_start"].endswith(drawn["key"])
     names = {p["title"] for p in client.get("projects").json()}
     assert "Studio tools" not in names

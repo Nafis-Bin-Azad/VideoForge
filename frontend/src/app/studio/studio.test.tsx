@@ -5,19 +5,19 @@ import ProductionStudio from "./page";
 import Workspace from "./workspace";
 import Wizard,{fromPreset,sentences} from "./wizard";
 import {Studio} from "./store";
-import {returned} from "./panels";
+import {returned} from "./script";
 import Player,{captionAt,timedWords} from "./player";
 import {camera,presence} from "./frame";
 import {Playhead,shotAt,startTimes} from "./sound";
 import {range} from "./board";
-import {Shot,shot} from "./studio";
+import {person,Shot,shot} from "./studio";
 import {newCut,pid,server} from "./test-server";
 
-beforeEach(()=>{Element.prototype.scrollIntoView=()=>{};HTMLMediaElement.prototype.pause=()=>{};HTMLMediaElement.prototype.load=()=>{}});
+beforeEach(()=>{history.replaceState(null,"","/");Element.prototype.scrollIntoView=()=>{};HTMLMediaElement.prototype.pause=()=>{};HTMLMediaElement.prototype.load=()=>{}});
 afterEach(()=>{cleanup();vi.unstubAllGlobals()});
 async function show(shots:Shot[]){
   const db=server(shots),studio=await Studio.open(pid);
-  render(<Workspace studio={studio} home={()=>{}}/>);
+  render(<Workspace studio={studio}/>);
   return {db,studio};
 }
 
@@ -96,7 +96,7 @@ it("reads an answer wrapped in text",()=>{
   expect(()=>returned("no json")).toThrow(/complete answer/);
 });
 it("gives preset cast new ids everywhere",()=>{
-  const old="c".repeat(32),next=fromPreset({cast:[{id:old,name:"A",look:"",rig:"",sheet:""}],shots:[shot("x",{cast:[old]})]});
+  const old="c".repeat(32),next=fromPreset({cast:[person("A",{id:old})],shots:[shot("x",{cast:[old]})]});
   expect(next.shots![0].cast).toEqual([next.cast![0].id]);
   expect(next.cast![0].id).not.toBe(old);
   const two=fromPreset({cast:[{name:"A"},{name:"B"}] as never}).cast!;
@@ -115,7 +115,8 @@ it("times shots, camera and captions",()=>{
 });
 
 const undo=(redo=false)=>act(async()=>{fireEvent.click(screen.getByRole("button",{name:redo?"Redo":"Undo"}))});
-const tab=(name:string)=>fireEvent.click(screen.getByRole("tab",{name}));
+/** A tab may carry a count after its name. */
+const tab=(name:string)=>fireEvent.click(screen.getByRole("tab",{name:new RegExp("^"+name)}));
 it("undoes and redoes pasted shots",async()=>{
   const {db,studio}=await show([]);
   const saved=async(n:number)=>{await act(async()=>{await studio.flush()});expect(db.cut.shots).toHaveLength(n)};
@@ -169,10 +170,11 @@ it("starts again when Play is pressed at the end",async()=>{
 it("opens an earlier film from History",async()=>{
   const db=server([shot("one")]);
   db.job={id:"j",project:pid,revision:1,action:"export",target:"",status:"completed",progress:100,message:"Complete",result:"f".repeat(32),created:"2026-01-01 00:00:00",updated:"2026-01-01 00:00:00",payload:""};
-  render(<Workspace studio={await Studio.open(pid)} home={()=>{}}/>);
+  render(<Workspace studio={await Studio.open(pid)}/>);
   tab("History");
   fireEvent.click(await screen.findByText("Watch"));
-  expect(screen.getByRole("tab",{name:"Rendered film"})).toHaveAttribute("aria-selected","true");
+  expect(screen.getByRole("tab",{name:"Timeline"})).toHaveAttribute("aria-selected","true");
+  expect(screen.getByRole("button",{name:"Rendered film"})).toHaveAttribute("aria-pressed","true");
 });
 it("leaves Ctrl+Z to the browser in boxes that are not part of the film",async()=>{
   const {studio}=await show([shot("one",{visual:"v.png"})]);
@@ -186,8 +188,8 @@ it("divides the words of a split shot by when they are spoken",async()=>{
   const db=server([shot("One, two three four five six",{duration:3.5,pause:1.5,audio:"split.wav"})]);
   db.receipt={words:[["One",0,.35],["two",.35,.6],["three",.6,.8],["four",.8,1],["five",1,1.2],["six",1.6,1.9]]};
   const studio=await Studio.open(pid);
-  render(<Workspace studio={studio} home={()=>{}}/>);
-  tab("Player");
+  render(<Workspace studio={studio}/>);
+  tab("Timeline");
   fireEvent.change(screen.getByLabelText("Position in the film"),{target:{value:"1.6"}});
   // Pressing twice while the word times load still splits once.
   fireEvent.keyDown(window,{key:"s"});fireEvent.keyDown(window,{key:"s"});
@@ -199,6 +201,7 @@ it("previews the current shot with its neighbours",async()=>{
   const full={visual:"v.png",audio:"a.wav"};
   const {db}=await show([shot("one",full),shot("two",{...full,approved:true}),shot("three",full),shot("four",full),shot("five")]);
   const button=()=>screen.getByText("Preview this part");
+  tab("Storyboard");
   fireEvent.click(screen.getByRole("button",{name:/^Shot 4\. /}));
   expect(button()).toBeDisabled();
   fireEvent.click(screen.getByRole("button",{name:/^Shot 2\. /}));
@@ -206,9 +209,9 @@ it("previews the current shot with its neighbours",async()=>{
   await waitFor(()=>expect(db.bodies).toHaveLength(1));
   expect(db.bodies[0]).toMatchObject({action:"preview",targets:db.cut.shots.slice(0,3).map(s=>s.id)});
 });
-it("shows every production stage in the workspace",async()=>{
+it("offers every production step on its own",async()=>{
   await show([shot("one")]);
-  const stages=screen.getByRole("toolbar",{name:"Production stages"});
+  const stages=screen.getByRole("toolbar",{name:"Production steps",hidden:true});
   for(const name of ["Find sources","Write script","Plan pictures","Design characters","Record voice","Draw pictures","Check pictures","Make AI clips","Preview film","Export film"])
     expect(within(stages).getByText(name)).toBeInTheDocument();
 });
@@ -217,8 +220,8 @@ it("returns to the film list when a menu link changes the address",async()=>{
   history.replaceState(null,"","/studio?p="+pid);
   const at=(q:string)=><SearchParamsContext.Provider value={new URLSearchParams(q)}><ProductionStudio/></SearchParamsContext.Provider>;
   const {rerender}=render(at("p="+pid));
-  await screen.findByText("Render preview");
+  await screen.findByRole("tab",{name:/^Research/});
   history.replaceState(null,"","/studio");
   rerender(at(""));
-  await waitFor(()=>expect(screen.queryByText("Render preview")).toBeNull());
+  await waitFor(()=>expect(screen.queryByRole("tab",{name:/^Research/})).toBeNull());
 });

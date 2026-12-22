@@ -9,6 +9,7 @@ import time
 from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import quote
 
 import httpx
 
@@ -47,6 +48,10 @@ def vision_model():
     names=installed()
     if chosen:
         return chosen
+    # Measured on real pictures of a film: this one finds the faults that smaller models approve, in about 5 s a picture.
+    best=next((n for n in names if n.startswith("gemma4:26b")),None)
+    if best and sees(best):
+        return best
     writer=model()
     if writer in names and sees(writer):
         return writer
@@ -67,6 +72,14 @@ def parse(text):
         if isinstance(value,dict):
             return value
     raise ValueError("The writer did not return readable JSON")
+
+
+def spoken(text):
+    """The answer without the model's private reasoning. A draft inside it must never pass as the answer."""
+    text=re.sub(r"<think(?:ing)?>.*?</think(?:ing)?>","",text or "",flags=re.S|re.I)
+    # Some servers cut off the opening mark, and a reply that ran out of room never closes it.
+    text=re.split(r"</think(?:ing)?>",text,flags=re.I)[-1]
+    return re.split(r"<think(?:ing)?>",text,flags=re.I)[0]
 
 
 def fits(value,schema):
@@ -115,9 +128,8 @@ def local(prompt,schema,images=None,temperature=.7,think=None):
             result=httpx.post(OLLAMA+"/api/chat",json=data,timeout=httpx.Timeout(900,connect=5),trust_env=False)
             if result.is_success:
                 message=result.json().get("message") or {}
-                text=message.get("content") or message.get("thinking") or ""
                 try:
-                    return parse(text)
+                    return parse(spoken(message.get("content")))
                 except ValueError:
                     if thinking:
                         data["think"]=False
@@ -223,24 +235,39 @@ def frontier(name,prompt,schema,temperature=.7):
     if not token:
         raise ValueError(f"Add a {NAMES[name]} API key in Settings, or choose Ollama.")
     data=settings.load()
+    label=NAMES[name]
+    chosen=data[f"{name}_model"] or settings.DEFAULTS[f"{name}_model"]
     ask_for=(f"{prompt}\n\nReply with one JSON object and nothing else. It must match this JSON schema:\n{json.dumps(schema)}")
+    # Keys travel in headers only. An address ends up in logs and error texts.
     if name=="gemini":
-        model_name=data.get("gemini_model") or "gemini-2.0-flash"
-        url=f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+        url=f"https://generativelanguage.googleapis.com/v1beta/models/{quote(chosen,safe='')}:generateContent"
+        headers={"x-goog-api-key":token}
         payload={"contents":[{"parts":[{"text":ask_for}]}],"generationConfig":{"temperature":temperature,"responseMimeType":"application/json"}}
-        result=httpx.post(url,params={"key":token},json=payload,timeout=180,trust_env=False)
-        if not result.is_success:
-            raise ValueError(explain(name,result.text))
-        parts=result.json().get("candidates",[{}])[0].get("content",{}).get("parts",[{}])
-        return parse("".join(p.get("text","") for p in parts))
-    url="https://openrouter.ai/api/v1/chat/completions" if name=="openrouter" else "https://api.groq.com/openai/v1/chat/completions"
-    model_name=data.get(f"{name}_model") or ("openrouter/free" if name=="openrouter" else "llama-3.3-70b-versatile")
-    headers={"Authorization":f"Bearer {token}","Content-Type":"application/json"}
-    payload={"model":model_name,"temperature":temperature,"messages":[{"role":"user","content":ask_for}]}
-    result=httpx.post(url,headers=headers,json=payload,timeout=180,trust_env=False)
+    else:
+        url="https://openrouter.ai/api/v1/chat/completions" if name=="openrouter" else "https://api.groq.com/openai/v1/chat/completions"
+        headers={"Authorization":f"Bearer {token}"}
+        payload={"model":chosen,"temperature":temperature,"messages":[{"role":"user","content":ask_for}]}
+    try:
+        result=httpx.post(url,headers=headers,json=payload,timeout=180,trust_env=False)
+    except httpx.TimeoutException:
+        raise ValueError(f"{label} did not answer within 3 minutes. Try again or choose Ollama.") from None
+    except httpx.HTTPError:
+        raise ValueError(f"{label} cannot be reached. Check the internet connection, or choose Ollama.") from None
+    if result.status_code==404:
+        raise ValueError(f"{label} does not offer the model {chosen}. Choose another one in Settings.")
     if not result.is_success:
-        raise ValueError(explain(name,result.text))
-    return parse(result.json()["choices"][0]["message"]["content"])
+        raise ValueError(explain(name,result.text.replace(token,"…")))
+    try:
+        reply=result.json()
+        if name=="gemini":
+            text="".join(p.get("text","") for p in reply["candidates"][0]["content"]["parts"] if not p.get("thought"))
+        else:
+            text=reply["choices"][0]["message"]["content"]
+        if not isinstance(text,str) or not text.strip():
+            raise ValueError
+    except (KeyError,IndexError,TypeError,AttributeError,ValueError):
+        raise ValueError(f"{label} sent an empty or unknown answer. Try again or choose another model in Settings.") from None
+    return parse(spoken(text))
 
 
 def ask(prompt,schema,writer="ollama",temperature=.7):
@@ -283,7 +310,7 @@ def assistants():
     entry={"mcpServers":{"videoforge":{"command":python,"args":[str(AGENT),"mcp"]}}}
     out=[dict(id="ollama",name="Ollama",installed=bool(models),version=ollama_json("/api/version").get("version",""),writer=True,
               uses=["Writes scripts and shot plans","Checks claims and pictures"],models=models,model=model(),
-              vision=vision_model(),
+              vision=vision_model(),vision_models=[m for m in models if sees(m)],
               setup="",config=None,note=note)]
     saved=settings.public()
     for name in FRONTIER:

@@ -39,13 +39,19 @@ def scripted(prompt,schema,writer="ollama",temperature=.7):
         jobs=json.loads(re.search(r"^\[\{.*\}\]",prompt,re.S|re.M)[0])
         fields=schema["properties"]["shots"]["items"]["properties"]
         if "scene" in fields:
-            out=[dict(shot=j["shot"],scene=f"{'Ori' if j['shot']%2 else 'Una'} "+" ".join("".join(random.Random(n*99+j['shot']*7+k).choices("bcdfglmnprst",k=5))+"o" for k in range(12)),
-                      kind=("gesture","picture","map")[j["shot"]%3],moving=j["shot"]%2==0) for j in jobs]
+            out=[dict(shot=j["shot"],scene=f"{'Ori' if j['shot']%2 else 'Una'} "+" ".join("".join(random.Random(n*99+j['shot']*7+k).choices("bcdfglmnprst",k=5))+"o" for k in range(12))+(" beside the clay oven" if j["shot"]%3==0 else ""),
+                      sound="wooden door creaks" if j["shot"]%2 else "sad music",kind=("gesture","picture","map")[j["shot"]%3],moving=j["shot"]%2==0) for j in jobs]
             if n%3==0:
                 out[0]["scene"]="A sign that reads HELLO stands beside a very happy walking man"
             return dict(shots=out)
         return dict(shots=[dict(shot=j["shot"],backdrop="savanna",actors=[dict(name=a,action="wave",mood="happy") for a in [*j["actors"],"Stranger"]],
                                 props=["idea","tree"]) for j in jobs])
+    if "things" in keys:
+        return dict(things=[dict(name="The Clay Oven",kind="object",look="a round brown oven of clay"),dict(name="sign",kind="prop",look="a sign that reads STOP"),
+                            dict(name="moon gate",kind="place",look="a round stone gate"),"nonsense"])
+    if "motions" in keys:
+        jobs=json.loads(re.search(r"^\[\{.*\}\]",prompt,re.S|re.M)[0])
+        return dict(motions=[dict(shot=j["shot"],motion="Ori runs from left to right while the smoke drifts and the camera holds still.") for j in jobs])
     if "people" in keys:
         return dict(people=[dict(name="Bo 2",hair="tall hair",clothes="green coat",colour="Green"),dict(name="Bo",hair="x",clothes="y",colour="blue"),
                             dict(name="Mina",hair="long braid",clothes="gold cape",colour="gold")])
@@ -344,10 +350,12 @@ def test_inspection_flags_defects_and_duplicates(tmp_path,monkeypatch):
     cut=Cut(title="T",cast=[person],shots=[Shot(line=str(i),visual=k,cast=[person.id] if i else []) for i,k in enumerate(keys)])
     sent=[]
     def look(prompt,schema,images,temperature,**_):
+        if "verdicts" in schema["properties"]:
+            return dict(verdicts=[{"look":"x","true":True,"severity":2}])
         sent.append(len(images))
         if len(sent)==3:
             raise ValueError("busy")
-        return dict(seen="x",wrong_scene=False,wrong_character=True,broken_drawing=False,writing=False,detail="Make the scarf red")
+        return dict(facts=[],odd=["None"],wrong_character=True,broken_drawing=False,writing=False,detail="Make the scarf red")
     monkeypatch.setattr(studio_assist,"local",look)
     seen={}
     studio_assist.inspect(pid,cut,cut.shots,lambda n,m:None,lambda s,c:seen.update({s.line:c}))
@@ -387,3 +395,181 @@ def test_picture_check_counts_people(monkeypatch):
     assert "should have none" in look(2,"A lake at dawn.")[0] and look(0,"A lake at dawn.")==[]
     assert "2 people are drawn instead of 1" in look(2,"Ori drops a fish.",RIGS[:1])[0]
     assert look(1,"Ori drops a fish.",RIGS[:1])==look(5,"Ori waves at a crowd.",RIGS[:1])==look(3,"Hands hold a bowl.")==[]
+
+
+def test_picture_check_keeps_only_confirmed_complaints(monkeypatch):
+    cut=Cut(title="T",cast=RIGS)
+    monkeypatch.setattr(studio_assist,"sample",lambda *a:b"x")
+    verdicts=[]
+    def local(prompt,schema,images,**_):
+        if "verdicts" in schema["properties"]:
+            return dict(verdicts=verdicts)
+        return dict(facts=[dict(asked="a leopard",drawn="no leopard",match="no"),dict(asked="a tree",drawn="a tree",match="yes"),dict(asked="closed eyes",drawn="open eyes",match="no")],
+                    odd=["None.","a face on a stone."],people=0,**dict.fromkeys(studio_assist.DEFECTS,False))
+    monkeypatch.setattr(studio_assist,"local",local)
+    def check():
+        return studio_assist.review("p",cut,Shot(line="x",prompt="A leopard in a tree.",visual="v"))
+    verdicts[:]=[{"true":True,"severity":3},{"true":True,"severity":1},{"true":True,"severity":2}]
+    assert check()==["The picture does not show the intended scene: Show a leopard. Now it shows no leopard",
+                     "Something does not belong in the picture: Remove a face on a stone"]
+    verdicts[:]=[{"true":False,"severity":3},"odd answer"]
+    assert check()==[]
+
+
+def test_structure_reaches_the_narrator_and_the_angle_the_outline(monkeypatch):
+    prompts=[]
+    def ask(prompt,schema,writer="ollama",temperature=.7):
+        prompts.append((prompt,schema))
+        data=scripted(prompt,schema,writer,temperature)
+        if "hook" in schema["properties"]:
+            data["ending"]="The lion sleeps in 1822 alone"
+            for i,c in enumerate(data["chapters"]):
+                c.update(reveal=f"But the {NOUNS[i]} was a joke",opens="Who made it in 4711?" if i==0 else "Who came next?")
+        return data
+    monkeypatch.setattr(script,"ask",ask)
+    dossier=store.Dossier(angles=["A tells B"],angle="Told by the lion who waited",claims=[store.Claim(text="Lions can read",status="doubtful",note="One study")])
+    cut=Cut(title="Before words",sources="Notes 1. Something true.",target_shots=60,target_seconds=240,cast=RIGS,dossier=dossier)
+    extras={}
+    shots,_=script.draft(cut,lambda n,m:None,extras)
+    assert "Told by the lion" in prompts[0][0] and "Lions can read (One study)" in prompts[0][0] and "A tells B" not in prompts[0][0]
+    story=[p for p,s in prompts if "narration" in s["properties"]]
+    assert any("the story turns: But the" in p for p in story) and any("left this open, so answer it early on: Who came next?" in p for p in story)
+    # Figures the notes do not contain never reach the narrator.
+    assert not any("4711" in p for p in story)
+    marked=[i for i,s in enumerate(shots) if s.important]
+    assert 0 in marked and 59 in marked and len(marked)<=60//8
+    assert [e.name for e in extras["elements"]]==["clay oven"]
+    oven=extras["elements"][0].id
+    assert sum(oven in s.elements for s in shots)>1 and all(("clay oven" in s.prompt)==(oven in s.elements) for s in shots)
+    sounds=[s.sound_note for s in shots]
+    assert any(sounds) and set(sounds)<={"","wooden door creaks"} and not any(a and b for a,b in zip(sounds,sounds[1:]))
+    assert all(bool(s.video_prompt)==s.clip for s in shots) and any(s.clip for s in shots) and not any(s.delivery for s in shots)
+
+
+def test_turns_come_about_once_a_minute():
+    for part in (18,44,88):
+        marks=[t for n in range(int(720/part)) for t in [n*part]*script.turns(n*part,(n+1)*part)]
+        assert abs(len(marks)-720/60)<=1
+    assert script.turns(0,30)==0
+
+
+def test_a_poor_planner_never_breaks_a_film(monkeypatch):
+    def ask(prompt,schema,writer="ollama",temperature=.7):
+        keys=set(schema["properties"])
+        if keys&{"things","motions"}:
+            raise ValueError("The writer left out required fields. Try again.")
+        data=scripted(prompt,schema,writer,temperature)
+        for row in data.get("shots",[]):
+            row.pop("sound",None)
+        return data
+    monkeypatch.setattr(script,"ask",ask)
+    cut=Cut(title="Before words",sources="Notes.",target_shots=24,target_seconds=70,cast=RIGS)
+    shots,_=script.draft(cut,lambda n,m:None)
+    assert len(shots)==24 and not any(s.elements or s.video_prompt or s.sound_note for s in shots)
+    online=script.wish(script.record(a=script.TEXT,b=script.TEXT),"claude","b")
+    assert writers.fits(dict(a="x"),online) and not writers.fits(dict(a="x"),script.record(a=script.TEXT,b=script.TEXT))
+    assert script.heard("Soft piano music")==script.heard(None)==script.heard("a b c d e f g h i")=="" and script.heard("Rain on a roof.")=="rain on a roof"
+
+
+def test_important_shots_keep_the_choice_of_the_user():
+    shots=[Shot(line=f"Line {i}",chapter=str(i//8),important=i in (3,4),approved=i==3) for i in range(24)]
+    cut=Cut(title="T",shots=shots,voice_engine="qwen3")
+    script.mark_important(cut)
+    assert [i for i,s in enumerate(cut.shots) if s.important]==[0,3,4] and cut.shots[0].delivery and not cut.shots[3].delivery
+    draft=Cut(title="T",performance="draft",animation="rich",shots=[Shot(line="x",prompt="Ori runs",duration=3) for _ in range(20)])
+    script.treat(draft,ideas={s.id:("picture",True) for s in draft.shots})
+    assert not any(s.clip for s in draft.shots)
+    draft.performance="balanced"
+    script.treat(draft,ideas={s.id:("picture",True) for s in draft.shots})
+    assert sum(s.clip for s in draft.shots)==2
+
+
+def test_dossier_flags_what_code_and_editor_doubt(monkeypatch):
+    papers=[dict(title="Bread ovens",doi="10.1/a",evidence="Villagers baked bread in clay ovens near the river in 3000 BC.",provider="Crossref"),
+            dict(title="Bread",url="https://en.wikipedia.org/wiki/Bread",evidence="Bread is baked from flour and water by bakers everywhere.",provider="Wikipedia")]
+    monkeypatch.setattr(studio_research,"search",lambda p,q:papers if p=="Crossref" else [])
+    monkeypatch.setattr(studio_research,"local",lambda *a,**k:dict(subject="bread",queries=["bread ovens"]))
+    good="A tired village baker fights the river until her clay oven changes what everybody eats."
+    def ask(prompt,schema,*a,**k):
+        if "claims" in schema["properties"]:
+            return dict(claims=[dict(claim="Villagers baked bread in clay ovens near the river",sources=[1]),dict(claim="Villagers baked 900 loaves of bread in clay ovens",sources=[1]),
+                                dict(claim="Bakers make bread from flour and water",sources=[2])])
+        return dict(summary="Villagers baked bread in clay ovens, and nobody knows who built the first one.",
+                    angles=[good,good,"Too short","A baker in 1999 finds out that seven bakers were wrong about all of it."],doubts=[dict(claim=3,reason="Only an encyclopedia"),dict(claim=99,reason="x"),"odd"])
+    monkeypatch.setattr(studio_research,"ask",ask)
+    cut=Cut(title="Who baked first",online_research=True)
+    studio_research.research(cut,lambda n,m:None)
+    d=cut.dossier
+    assert d.angles==[good] and d.summary.startswith("Villagers") and [c.status for c in d.claims]==["supported","doubtful","doubtful"]
+    assert "900" in d.claims[1].note and d.claims[2].note=="Only an encyclopedia"
+    number=d.claims[2].sources[0]
+    assert f"[{number}] Bread · https://en.wikipedia.org/wiki/Bread · Wikipedia" in cut.sources
+    # The user picked an angle and added a claim while the search ran.
+    now=store.Dossier(angle="Mine",claims=[store.Claim(text="Own")])
+    joined=studio_research.join_dossier(now,store.Dossier(),d,0,10)
+    assert joined.angle=="Mine" and joined.claims[0].text=="Own" and joined.claims[3].sources==[number+10] and joined.angles==[good]
+    # A second search that gets no usable review keeps what is there.
+    monkeypatch.setattr(studio_research,"ask",lambda *a,**k:(_ for _ in ()).throw(ValueError("offline")))
+    again=studio_research.dossier(cut,[store.Claim(text="New")])
+    assert again.angles==d.angles and again.summary==d.summary and again.claims[-1].status=="unchecked"
+
+
+def test_research_hosts(monkeypatch):
+    monkeypatch.delenv("VF_RESEARCH_CONTACT",raising=False)
+    monkeypatch.setattr(studio_research.settings,"load",dict)
+    def hosts(title):
+        return studio_research.hosts(Cut(title=title))
+    assert hosts("Why do we dream")==("Crossref","Europe PMC") and "OpenAlex" in hosts("Ancient Rome") and "OpenAlex" in hosts("How banks make money")
+    asked=[]
+    words={"Bread":[0],"was":[1],"baked":[2]}|{f"word{i}":[i] for i in range(3,30)}
+    page=dict(title="Bread",extract="Bread is old. "*20,canonicalurl="https://en.wikipedia.org/wiki/Bread",index=1)
+    monkeypatch.setattr(studio_research,"fetch",lambda url,params,agent=studio_research.AGENT:asked.append((url,agent)) or (
+        dict(results=[dict(title="Old <i>bread</i>",doi="https://doi.org/10.1/X",abstract_inverted_index=words)]) if "openalex" in url else
+        dict(query=dict(pages=[page,page|dict(title="Bread (disambiguation)",pageprops=dict(disambiguation=""))]))))
+    row=studio_research.search("OpenAlex","bread")[0]
+    assert row["title"]=="Old bread" and row["doi"]=="10.1/x" and row["evidence"].startswith("Bread was baked word3")
+    # Wikimedia wants a contact address. Without one from the owner it is not asked at all.
+    assert studio_research.search("Wikipedia","bread")==[] and len(asked)==1
+    monkeypatch.setenv("VF_RESEARCH_CONTACT","https://example.org/films")
+    assert "Wikipedia" in hosts("Ancient Rome") and [r["url"] for r in studio_research.search("Wikipedia","bread")]==[page["canonicalurl"]]
+    assert "example.org" in asked[-1][1] and "example.org" not in asked[0][1]
+
+
+def test_check_covers_places_and_thumbnail_letters(tmp_path,monkeypatch):
+    from PIL import Image
+    oven=store.Element(name="clay oven",sheet="s.png")
+    cut=Cut(title="T",elements=[oven])
+    sent=[]
+    monkeypatch.setattr(studio_assist,"sample",lambda pid,key,t,w:key.encode())
+    monkeypatch.setattr(studio_assist,"local",lambda prompt,schema,images,**k:sent.append((prompt,images)) or dict(people=0,**dict.fromkeys(studio_assist.DEFECTS,False),
+                        detail="") | dict(wrong_element=True,verdicts=[{"true":True,"severity":2}]))
+    shot=Shot(line="x",prompt="A clay oven smokes at dawn",visual="v",elements=[oven.id])
+    assert studio_assist.review("p",cut,shot)==["A recurring place or object looks different: Match the reference picture of clay oven"]
+    assert len(sent[0][1])==2 and "clay oven" in sent[0][0]
+    shot.elements=[]
+    assert studio_assist.review("p",cut,shot)==[]
+    Image.new("RGB",(64,36)).save(tmp_path/"a.png")
+    say={}
+    monkeypatch.setattr(studio_assist,"local",lambda *a,**k:dict(say))
+    say.update(letters="WHO BAKED?",face_covered=False)
+    assert studio_assist.check_thumbnail(tmp_path/"a.png","x","Who baked?")==[] and "stray writing" in studio_assist.check_thumbnail(tmp_path/"a.png","x")[0]
+    say.update(letters="none",face_covered=True)
+    assert len(studio_assist.check_thumbnail(tmp_path/"a.png","x","Who baked?"))==2 and studio_assist.check_thumbnail(tmp_path/"a.png","x")==[]
+
+
+def test_proposals_know_elements_and_models(monkeypatch):
+    oven=store.Element(name="Clay oven")
+    cut=Cut(title="T",elements=[oven])
+    monkeypatch.setattr(studio_assist,"ask",lambda *a,**k:dict(elements=["clay OVEN","ghost"],important=True,transition="black",sound_note="fire crackles",image_model="z_image"))
+    assert studio_assist.propose(cut,Shot(line="x"),"y")==dict(elements=[oven.id],important=True,transition="black",sound_note="fire crackles",image_model="z_image")
+
+
+def test_proposals_stay_inside_the_limits(monkeypatch):
+    monkeypatch.setattr(studio_assist,"ask",lambda *a,**k:dict(motion="push",zoom=0,end_zoom=150,x=50,caption="a"*400,duration=-1))
+    assert studio_assist.propose(Cut(title="T"),Shot(line="x"),"y")==dict(motion="push",end_zoom=3,x=1,caption="a"*300,duration=.1)
+
+
+def test_planned_things_join_the_newest_film():
+    mine,planned,fresh=store.Element(name="Clay Oven"),store.Element(name="clay oven"),store.Element(name="moon gate")
+    now=Cut(title="T",elements=[mine])
+    assert script.join_elements(now,[planned,fresh])=={planned.id:mine.id} and now.elements==[mine,fresh]

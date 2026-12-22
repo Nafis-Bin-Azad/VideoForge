@@ -1,10 +1,13 @@
-"""Local studio settings. API keys stay on this computer and are never sent back in full."""
+"""Local studio settings. API keys stay on this computer and are never sent back."""
 import json
 import os
+import shutil
+import threading
 
 from video_forge import studio_store as store
 
 KEYS = ("openrouter", "gemini", "groq")
+# Checked on 22 Dec 2026 in the providers' own model lists. All of them can be changed in Settings.
 DEFAULTS = {
     "ollama_model": "",
     "vision_model": "",
@@ -12,9 +15,14 @@ DEFAULTS = {
     "gemini_key": "",
     "groq_key": "",
     "openrouter_model": "openrouter/free",
-    "gemini_model": "gemini-2.0-flash",
-    "groq_model": "llama-3.3-70b-versatile",
+    "gemini_model": "gemini-3.8-flash",
+    "groq_model": "openai/gpt-oss-120b",
+    "auto_resume": False,
+    "research_contact": "",
 }
+# These were our defaults once and are saved in older settings files. The providers have switched them off.
+RETIRED = {"gemini_model": {"gemini-2.0-flash"}, "groq_model": {"llama-3.3-70b-versatile"}}
+lock = threading.RLock()
 
 
 def path():
@@ -22,24 +30,47 @@ def path():
 
 
 def load():
-    file = path()
-    if not file.is_file():
-        return dict(DEFAULTS)
     try:
-        data = json.loads(file.read_text(encoding="utf8"))
+        data = json.loads(path().read_text(encoding="utf8"))
     except (OSError, ValueError):
         return dict(DEFAULTS)
-    return {**DEFAULTS, **{k: data[k] for k in DEFAULTS if k in data and isinstance(data[k], str)}}
+    if not isinstance(data, dict):
+        return dict(DEFAULTS)
+    kept = {k: data[k] for k, v in DEFAULTS.items() if k in data and type(data[k]) is type(v)}
+    return {**DEFAULTS, **{k: v for k, v in kept.items() if v not in RETIRED.get(k, ())}}
 
 
-def save(update):
-    data = load()
-    for key, value in update.items():
-        if key not in DEFAULTS or not isinstance(value, str):
-            raise ValueError("Unknown setting")
-        data[key] = value.strip()
-    path().parent.mkdir(parents=True, exist_ok=True)
-    path().write_text(json.dumps(data, indent=2), encoding="utf8")
+def readable():
+    try:
+        return isinstance(json.loads(path().read_text(encoding="utf8")), dict)
+    except (OSError, ValueError):
+        return False
+
+
+def save(update, clear=False):
+    """Merge changes into the file. An empty key only removes the saved one together with clear=True."""
+    with lock:
+        data = load()
+        for name, value in update.items():
+            if name not in DEFAULTS or type(value) is not type(DEFAULTS[name]):
+                raise ValueError("Unknown setting")
+            if isinstance(value, str):
+                value = value.strip()
+            if name.endswith("_key") and not value and not clear:
+                continue
+            data[name] = value
+        file = path()
+        file.parent.mkdir(parents=True, exist_ok=True)
+        if file.is_file() and not readable():
+            # A damaged file may still hold keys that somebody can copy out by hand.
+            shutil.copyfile(file, file.with_suffix(".damaged.json"))
+        # A crash in the middle of writing must not cost the user the saved keys.
+        fresh = file.with_name(f"settings.{store.uid()}.tmp")
+        try:
+            fresh.write_text(json.dumps(data, indent=2), encoding="utf8")
+            os.replace(fresh, file)
+        finally:
+            fresh.unlink(missing_ok=True)
     return public()
 
 
@@ -51,10 +82,6 @@ def key(name):
 def public():
     data = load()
     return {
-        "ollama_model": data["ollama_model"],
-        "vision_model": data["vision_model"],
-        "openrouter_model": data["openrouter_model"],
-        "gemini_model": data["gemini_model"],
-        "groq_model": data["groq_model"],
+        **{k: v for k, v in data.items() if not k.endswith("_key")},
         **{f"has_{name}": bool(key(name)) for name in KEYS},
     }

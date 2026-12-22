@@ -22,6 +22,17 @@
     "animation": "rich",
     "cast_plan": "manual",
     "auto_review": false,
+    "performance": "draft",
+    "style_bible": {
+      "line": "Thick uneven black ink outlines with round ends, the same weight in every picture",
+      "palette": [
+        "warm paper",
+        "ochre",
+        "brick red",
+        "teal"
+      ],
+      "avoid": "Photographic detail, gradients, thin sketch lines, fingers and lettering of any kind"
+    },
     "instructions": "One question, one surprising answer, one short closing line."
   }
 }

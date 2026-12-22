@@ -1,0 +1,6 @@
+{
+  "preset": "ink-explainer",
+  "settings": {"performance": "balanced"},
+  "image": {"model": "auto", "size": "standard", "aspect": "16:9"},
+  "clip": {"model": "auto"}
+}

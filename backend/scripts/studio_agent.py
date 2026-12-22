@@ -87,7 +87,7 @@ def create_project(title:str,preset:str="ink-explainer",script:str="",sources:st
                    online_research:bool=False):
     """Create a project from a preset. The default is a short ink explainer with an empty cast.
     A script has one narrated shot per line. Without a script, add sources or allow online_research, which sends search phrases
-    made from the title to Crossref and Europe PMC. Empty values keep the preset. If you set only one of length and shot count, the other follows its pace."""
+    made from the title to Crossref, Europe PMC and OpenAlex. Empty values keep the preset. If you set only one of length and shot count, the other follows its pace."""
     chosen=next((p for p in call("presets") if p["id"]==preset),None)
     if chosen is None:
         raise ValueError("Unknown preset. Call list_presets.")
@@ -316,13 +316,15 @@ def stage(name,action,description,scope="project"):
         return enqueue(project_id,action,shot_id,revision)
     def several(project_id:str,revision:int,shot_ids:list[str]|None=None):
         return enqueue(project_id,action,revision=revision,targets=shot_ids or [])
-    fn={"shot":single,"project":batch,"optional":optional,"several":several}[scope]
+    def wished(project_id:str,revision:int,wish:str=""):
+        return enqueue(project_id,action,revision=revision,instruction=wish)
+    fn={"shot":single,"project":batch,"optional":optional,"several":several,"wish":wished}[scope]
     fn.__name__=name
-    fn.__doc__=description+" Returns a persistent job ID. No cloud authorization."
+    fn.__doc__=description+" Returns a persistent job ID. Never uses a cloud service."
     tool(fn)
 
 
-stage("research_topic","research","Search Crossref and Europe PMC for the topic and append cited claims. Needs online_research.")
+stage("research_topic","research","Search Crossref, Europe PMC and, for history or business, OpenAlex for the topic and append cited claims. Needs online_research.")
 stage("verify_claims","verify","Compare script claims with the sources and save findings as review notes.")
 stage("generate_script","script","Write the full script, cast, pictures and motion for an empty project from its sources.")
 stage("plan_visuals","plan","Write picture prompts, cast, chapters and motion without changing narration. Without shot_ids it fills shots that have no prompt.","several")
@@ -341,28 +343,103 @@ stage("export_video","export","Export the final film and the editable package.")
 stage("produce","produce","Run all remaining stages under the saved mode and checkpoints.")
 
 
-@tool
-def list_characters():
-    """List saved studio characters with name, look and sheet key."""
-    return call("characters")
+stage("create_views","views","Draw front, side, three-quarter and expression views from the approved character sheets.")
+stage("create_elements","elements","Draw reference pictures for the recurring places, props, maps and objects of a film.")
+stage("make_music","music","Compose quiet background music as long as the film with the local music model. wish describes the mood.","wish")
+stage("place_sounds","sounds","Put built-in sound effects on shots, sparsely.","several")
+stage("upscale_pictures","upscale","Enlarge finished pictures. The original stays as a take.","several")
+stage("write_youtube_page","publish","Write three titles, a description with chapters and sources, and tags. Nothing is uploaded.")
+stage("make_thumbnails","thumbnails","Draw three different 1280x720 thumbnails. wish says what they should show and which words they carry.","wish")
 
 
 @tool
-def save_character(name:str,look:str="",rig:str="",sheet:str=""):
-    """Save a character in the studio library. Films copy from here; editing a film does not rewrite the library."""
-    return call("characters","POST",{"name":name,"look":look,"rig":rig,"sheet":sheet})
+def list_characters(kind:Literal["","character","place","prop","map","object"]=""):
+    """List library cards: characters, places, props, maps and objects."""
+    return call("characters"+("?kind="+kind if kind else ""))
+
+
+@tool
+def save_character(name:str,look:str="",kind:Literal["character","place","prop","map","object"]="character",hair:str="",face:str="",
+                   clothing:str="",body:str="",palette:list[str]|None=None,sheet:str=""):
+    """Save a card in the library. Films copy from here; editing a film does not rewrite the library."""
+    return call("characters","POST",dict(name=name,look=look,kind=kind,hair=hair,face=face,clothing=clothing,body=body,palette=palette or [],sheet=sheet))
+
+
+@tool
+def add_from_library(project_id:str,card_ids:list[str]):
+    """Copy library cards into a film. The answer lists what was skipped and why."""
+    out=call(project(project_id)+"/library","POST",{"ids":[check(c) for c in card_ids]})
+    return summary(out)|{k:out.get(k) for k in ("added","skipped")}
+
+
+@tool
+def get_bible(project_id:str):
+    """The Character Bible and Visual Style Bible that every picture of this film follows."""
+    return call(project(project_id)+"/bible")
+
+
+@tool
+def list_models(kind:Literal["","image","video","voice","music"]=""):
+    """Generation models with state, licence, size, graphics memory, capabilities and times measured on this computer.
+    Use an id as image_model or video_model of a project or a shot, or "auto"."""
+    return [m for m in call("catalog")["models"] if kind in ("",m["kind"])]
+
+
+@tool
+def get_hardware():
+    """Graphics card use and temperature, memory, free disk space and the running job."""
+    return call("hardware")
+
+
+@tool
+def install_model(model_id:str):
+    """Download the missing files of a catalogue model as a job. The owner has to accept special licences in the studio first."""
+    return call("catalog/"+model_id+"/install","POST",{})
+
+
+@tool
+def benchmark_models(model_ids:list[str],repeats:int=2):
+    """Queue real timed runs. Results appear in list_models under measured."""
+    return call("benchmark","POST",dict(models=model_ids,repeats=repeats))
+
+
+@tool
+def generate_pictures(items:list[dict]):
+    """Queue 1 to 200 pictures that belong to no film. Each item: prompt, and optionally model, negative, style, aspect (16:9, 9:16, 1:1, 4:3),
+    size (draft, standard, large), seed, steps, references [{project, asset}], character_ids, edit, name. Files are in assets of get_job_status."""
+    return call("generate/pictures","POST",dict(items=items))
+
+
+@tool
+def generate_clips(items:list[dict]):
+    """Queue 1 to 20 clips that belong to no film. Each item: prompt, and optionally model, start {project, asset}, end, seconds 2 to 10, seed, aspect."""
+    return call("generate/clips","POST",dict(items=items))
 
 
 @tool
 def generate_still(prompt:str,style:str="",character_ids:list[str]|None=None):
-    """Draw one local ink still from a prompt. Optional library character ids keep those people on model."""
-    return call("tools/image","POST",{"prompt":prompt,"style":style,"character_ids":character_ids or []},timeout=400)
+    """Queue one picture in the studio's ink style. Returns the job."""
+    return call("tools/image","POST",{"prompt":prompt,"style":style,"character_ids":character_ids or []})
 
 
 @tool
 def animate_still(project:str,image:str,prompt:str="",duration:float=4):
-    """Turn a still into a local LTX clip. project and image come from generate_still or tools/upload."""
-    return call("tools/animate","POST",{"project":check(project),"image":image,"prompt":prompt,"duration":duration},timeout=400)
+    """Queue one clip from a still. project and image come from assets of a finished picture job. Returns the job."""
+    return call("tools/animate","POST",{"project":check(project),"image":image,"prompt":prompt,"duration":duration})
+
+
+@tool
+def search_assets(kind:Literal["","picture","clip","voice","music","sound"]="",text:str="",model:str="",project_id:str="",offset:int=0,limit:int=20):
+    """Search everything that was generated or imported, newest first."""
+    from urllib.parse import urlencode
+    return call("generations?"+urlencode({k:v for k,v in dict(kind=kind,search=text,model=model,project=project_id,offset=offset,limit=min(limit,60)).items() if v}))
+
+
+@tool
+def attach_asset(project_id:str,source_project:str,asset:str,shot_id:str=""):
+    """Copy an asset into a film. With a shot it becomes that shot's picture or sound."""
+    out=call(project(project_id)+"/attach","POST",dict(project=check(source_project),asset=asset,shot=check(shot_id) if shot_id else ""))
+    return summary(out)|{"asset":out.get("asset")}
 
 
 @tool
@@ -408,7 +485,13 @@ def control(name):
     tool(command)
 
 
-for op in ("pause","resume","cancel"):
+@tool
+def list_jobs(status:str="",limit:int=20):
+    """Newest jobs of all films. status is active, or one or more statuses with commas."""
+    return call("jobs?limit="+str(limit)+("&status="+status if status else ""))
+
+
+for op in ("pause","resume","cancel","retry"):
     control(op)
 
 

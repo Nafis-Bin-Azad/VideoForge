@@ -8,6 +8,19 @@
     "style": "Flat 2D cartoon illustration, thick uneven black ink outlines, expressive stick-figure people with round white heads and thin limbs, simple bold shapes, aged parchment texture, palette of umber, deep red and faded blue.",
     "audience": "Viewers who enjoy history without dates to memorise",
     "voice": "bm_george",
-    "instructions": "Follow a few ordinary people through the events. Give each date a consequence. Separate records from later legend. Clothing, tools and buildings must fit the period."
+    "performance": "balanced",
+    "delivery": "Calm and serious, dry when people are foolish",
+    "style_bible": {
+      "line": "Thick uneven black ink outlines with round ends, the same weight in every picture",
+      "palette": [
+        "aged parchment",
+        "umber",
+        "deep red",
+        "faded blue"
+      ],
+      "lighting": "Low warm light, candles and fires at night",
+      "avoid": "Photographic detail, gradients, thin sketch lines, fingers and lettering of any kind. Objects that did not exist at the time"
+    },
+    "instructions": "Follow a few ordinary people through the events. Give each date a consequence. Separate records from later legend. Clothing, tools and buildings must fit the period. Use real sounds of the time: carts, bells, tools, crowds."
   }
 }

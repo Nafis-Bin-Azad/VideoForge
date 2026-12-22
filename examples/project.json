@@ -1,0 +1,15 @@
+{
+  "title": "Who invented the door?",
+  "preset": "ink-explainer",
+  "target_seconds": 120,
+  "mode": "automatic",
+  "performance": "balanced",
+  "sources": "",
+  "online_research": true,
+  "settings": {
+    "audience": "Curious adults without background knowledge",
+    "instructions": "Dry humour, no lecture tone. End where the film began.",
+    "video_model": "auto",
+    "subscribe": "subtle"
+  }
+}

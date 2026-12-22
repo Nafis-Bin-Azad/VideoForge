@@ -7,6 +7,7 @@ import platform
 import subprocess
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
@@ -909,6 +910,11 @@ async def regenerate_stage(
 @router.websocket("/ws/{job_id}")
 async def pipeline_ws(websocket: WebSocket, job_id: str):
     """WebSocket endpoint for real-time pipeline event streaming."""
+    # Browsers let any website open a socket to this computer, and the check for web requests does not see sockets.
+    origin = websocket.headers.get("origin")
+    if origin and urlsplit(origin).hostname not in {"localhost", "127.0.0.1", "::1"}:
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
     bus = get_event_bus()
     queue = await bus.subscribe(job_id)

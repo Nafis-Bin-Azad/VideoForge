@@ -25,6 +25,8 @@ from video_forge import studio_jobs, studio_store
 from video_forge.api.routes.studio import router
 from video_forge.api.routes.studio_writers import router as writers
 from video_forge.api.routes.studio_library import router as library
+from video_forge.api.routes.studio_catalog import router as catalog
+from video_forge.api.routes.studio_publish import router as publish
 from video_forge.config import get_settings
 from video_forge.core.models.base import Base
 
@@ -44,6 +46,8 @@ def agent(tmp_path, monkeypatch):
     app.include_router(router, prefix="/api/studio")
     app.include_router(writers, prefix="/api/studio")
     app.include_router(library, prefix="/api/studio")
+    app.include_router(catalog, prefix="/api/studio")
+    app.include_router(publish, prefix="/api/studio")
     server = uvicorn.Server(uvicorn.Config(app, lifespan="off", log_level="error", ws="none"))
     spec = importlib.util.spec_from_file_location("studio_agent", SCRIPTS / "studio_agent.py")
     mod = importlib.util.module_from_spec(spec)
@@ -284,3 +288,33 @@ async def test_mcp_stdio_roundtrip(agent):
         assert json.loads(shots.content[0].text)["items"][0]["line"] == "Hello."
         invalid = await session.call_tool("list_shots", {"project_id": "../status"})
         assert invalid.isError
+
+
+def test_command_line_and_mcp_see_the_same_studio(agent, monkeypatch, tmp_path):
+    from typer.testing import CliRunner
+
+    from video_forge import studio_cli as cli
+    monkeypatch.setattr(cli, "BASE", agent.BASE)
+
+    def run(*args, **kw):
+        done = CliRunner().invoke(cli.app, ["--json", *args], **kw)
+        assert done.exit_code == 0, (done.output, done.exception)
+        return json.loads(done.stdout)
+    script = tmp_path / "lines.txt"
+    script.write_text("First line here.\nSecond line here.\n", encoding="utf8")
+    made = run("project", "create", "--title", "From the shell", "--script", str(script))
+    assert made["shots"] == 2 and agent.get_project(made["id"])["title"] == "From the shell"
+    assert [p["id"] for p in run("project", "list")] == [made["id"]]
+    assert run("scene", "show", "From the shell", "2")["line"] == "Second line here."
+    edit = json.dumps({"shots": {run("scene", "show", made["id"], "1")["id"]: {"prompt": "A cave", "image_model": "z_image"}}})
+    run("project", "edit", made["id"], "-i", "-", input=edit)
+    assert run("project", "export-storyboard", made["id"])["shots"][0]["image_model"] == "z_image"
+    job = run("project", "narrate", made["id"], "--shots", "1", "--no-wait")
+    assert run("jobs", "list", "--status", "active")[0]["id"] == job["id"] == agent.list_jobs("active")[0]["id"]
+    assert run("jobs", "cancel", job["id"])["status"] == "cancelled"
+    batch = tmp_path / "board.json"
+    batch.write_text(json.dumps({"style": "ink", "shots": ["A cave", {"prompt": "A fire", "seed": 4}]}))
+    monkeypatch.setattr("video_forge.studio_catalog.usable", lambda: {"flux2_klein_4b"})
+    queued = run("image", "batch", "-i", str(batch), "--no-wait")
+    assert queued["action"] == "picture" and agent.get_job_status(queued["id"])["status"] == "queued"
+    assert {m["id"] for m in run("models", "list", "--kind", "image")} == {m["id"] for m in agent.list_models("image")}

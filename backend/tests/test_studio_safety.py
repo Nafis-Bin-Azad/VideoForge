@@ -71,7 +71,7 @@ def test_research_joins_notes_typed_meanwhile(client,monkeypatch):
 
 def test_script_keeps_characters_added_meanwhile(client,monkeypatch):
     pid=make(client,sources="x")
-    def draft(cut,progress):
+    def draft(cut,progress,*_):
         assert edit(client,pid,cut=dict(cast=[dict(id="a"*32,name="Mine"),dict(id="b"*32,name="Ori",look="mine")])).status_code==200
         return [Shot(line="Hi",cast=["c"*32,"d"*32])],[Character(id="c"*32,name="ori"),Character(id="d"*32,name="New")]
     monkeypatch.setattr(script,"draft",draft)
@@ -84,7 +84,7 @@ def test_plan_keeps_user_changes_and_replans_rewritten_lines(client,monkeypatch)
     pid=make(client,cast=[dict(name="Ori")],shots=[dict(line=f"Line {i}") for i in range(4)])
     ids=[s.id for s in cut_of(pid).shots]
     seen=[]
-    def plan(cut,targets,progress):
+    def plan(cut,targets,progress,*_):
         todo=[s for s in cut.shots if not s.prompt]
         seen.append([s.line for s in todo])
         if len(seen)==1:
@@ -170,7 +170,7 @@ def test_pause_does_not_skip_a_review_stop(client,monkeypatch):
     pid=make(client,sources="x",checkpoints=["script"])
     ran=steps_only(monkeypatch,("script","images"))
     monkeypatch.setattr(jobs.studio_research,"verify",lambda cut,progress:["Shot 1 · doubtful"])
-    def draft(cut,progress):
+    def draft(cut,progress,*_):
         jobs.control(row["id"],"pause")
         return [Shot(line="Hi")],[]
     monkeypatch.setattr(script,"draft",draft)
@@ -256,3 +256,35 @@ def test_forwarded_address_must_be_local(client):
     assert client.get("projects",headers={"X-Forwarded-Host":"[::1]:3000"}).status_code==200
     for host in ("evil.example:3000","[bad",""):
         assert client.get("projects",headers={"X-Forwarded-Host":host}).status_code==403
+
+
+def test_no_engine_starts_outside_the_queue(client):
+    for path in ("generation/image","generation/video/","pipeline/run","pipeline/scene","pipeline/projects/x/regenerate-stage"):
+        r=client.post("http://127.0.0.1:8003/api/"+path,json={})
+        assert r.status_code==410 and "queue" in r.json()["detail"],path
+
+
+def test_a_website_cannot_listen_to_jobs(client):
+    from starlette.websockets import WebSocketDisconnect
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("ws://127.0.0.1:8003/api/pipeline/ws/x",headers={"origin":"https://evil.example"}):
+            pass
+    with client.websocket_connect("ws://127.0.0.1:8003/api/pipeline/ws/x",headers={"origin":"http://localhost:3000"}):
+        pass
+
+
+@pytest.mark.skipif(__import__("sys").platform!="win32",reason="Windows job objects")
+def test_an_engine_dies_with_the_studio():
+    import subprocess,sys,time
+    import psutil
+    code=("import subprocess,sys,time;from video_forge.child_process import tie;"
+          "p=tie(subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)']));print(p.pid,flush=True);time.sleep(60)")
+    studio=subprocess.Popen([sys.executable,"-c",code],stdout=subprocess.PIPE,text=True)
+    engine=psutil.Process(int(studio.stdout.readline()))
+    # A hard end: no handler runs. The program itself may be the child of a launcher.
+    engine.parent().kill()
+    studio.kill()
+    limit=time.monotonic()+10
+    while engine.is_running() and time.monotonic()<limit:
+        time.sleep(.1)
+    assert not engine.is_running()

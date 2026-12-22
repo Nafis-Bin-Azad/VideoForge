@@ -1,0 +1,10 @@
+{
+  "style": "Hand-drawn ink cartoon, thick wobbly black outlines, flat muted colours on warm off-white paper, simple round white heads with dot eyes.",
+  "aspect": "16:9",
+  "model": "auto",
+  "shots": [
+    {"name": "fire", "prompt": "Two early humans sit on opposite sides of a small campfire at night and stare at each other.", "seed": 11},
+    {"name": "bird", "prompt": "One early human copies the song of a small bird on a branch, mouth wide open.", "seed": 12},
+    "A lion hides in tall yellow grass while three people look the wrong way."
+  ]
+}

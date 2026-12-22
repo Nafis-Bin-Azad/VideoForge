@@ -1,16 +1,17 @@
 "use client";
 import {useEffect,useState} from "react";
 import {Archive,Film,Plus} from "lucide-react";
-import {ACTIONS,ago,api,base,busy,clock,Health,Job,Legacy,Project,STATUS,Summary} from "./studio";
-import {useLoad} from "./store";
+import {ACTIONS,ago,api,base,busy,clock,Health,Legacy,Project,STATUS,Summary} from "./studio";
+import {useJobs,useLoad} from "./store";
+import {JobRow} from "./results";
+import {Go,Page} from "./shell";
 import {Dialog,FileButton} from "./ui";
-
-const known=new Set(["running","queued","pausing","cancelling","paused","review"]);
 
 function Engine({name,ok,good,bad}:{name:string;ok:boolean;good:string;bad:string}){
   return <li data-ok={ok}><b>{name}</b><span>{ok?good:bad}</span></li>;
 }
-export function EngineStatus({health}:{health?:Health}){
+export function EngineStatus({health,offline}:{health?:Health;offline?:boolean}){
+  if(offline)return <p>The studio engine is not answering.</p>;
   if(!health)return <p>Checking the engines on this computer…</p>;
   const {gpu}=health;
   return <ul className="engines">
@@ -22,27 +23,20 @@ export function EngineStatus({health}:{health?:Health}){
   </ul>;
 }
 
-export default function Home({open,start,tell}:{open:(id:string)=>void;start:()=>void;tell:(e:unknown)=>void}){
-  const list=useLoad(()=>api<Summary[]>("/projects"),[]);
+const LEFT=(p:Summary)=>!p.shots?"No script yet":p.narrated<p.shots?`${p.shots-p.narrated} without voice`:p.illustrated<p.shots?`${p.shots-p.illustrated} without a picture`:p.approved<p.shots?`${p.shots-p.approved} to approve`:"Everything approved";
+export default function Home({go,tell}:{go:Go;tell:(e:unknown)=>void}){
+  const jobs=useJobs();
+  const moved=jobs.slice(0,6).map(j=>j.id+j.status).join();
+  const list=useLoad(()=>api<Summary[]>("/projects"),[moved]);
   const health=useLoad(()=>api<Health>("/status"),[]);
-  const [active,setActive]=useState<Job[]>([]);
   const [archive,setArchive]=useState(false);
   const [starting,setStarting]=useState(false);
-  const ids=list.value?.slice(0,20).map(p=>p.id).join()||"";
+  const [find,setFind]=useState("");
   useEffect(()=>{
-    const t=setInterval(()=>{list.again();health.again()},15000);
+    const t=setInterval(()=>{if(!document.hidden){list.again();health.again()}},15000);
     return ()=>clearInterval(t);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
-  useEffect(()=>{
-    let live=true;
-    const load=()=>Promise.all(ids.split(",").filter(Boolean).map(id=>api<Job[]>(`/projects/${id}/jobs`).then(j=>j[0]?{...j[0],project:id}:undefined).catch(()=>undefined)))
-      .then(all=>{if(live)setActive(all.filter((j):j is Job=>!!j&&known.has(j.status)))});
-    void load();
-    const t=setInterval(load,5000);
-    return ()=>{live=false;clearInterval(t)};
-  },[ids]);
-  const title=(id:string)=>list.value?.find(p=>p.id===id)?.title;
   const wake=async()=>{
     setStarting(true);
     try{
@@ -51,31 +45,35 @@ export default function Home({open,start,tell}:{open:(id:string)=>void;start:()=
       list.again();health.again();
     }catch(e){tell(e)}finally{setStarting(false)}
   };
-  return <div className="home">
-    <header className="bar"><div><p className="kicker">Ink explainer studio</p><h1>Your films</h1></div><div className="spacer"/>
-      <button onClick={()=>open("characters")}>Characters</button>
-      <button onClick={()=>open("tools")}>Make a picture</button>
-      <button onClick={()=>open("settings")}>Settings</button>
+  // Only the newest job of a film counts. An old failure that was repeated is not news.
+  const newest=jobs.filter((j,i)=>jobs.findIndex(x=>x.project===j.project)===i),working=jobs.filter(busy),mine=newest.filter(j=>["review","paused","failed"].includes(j.status)&&list.value?.some(p=>p.id===j.project));
+  const films=(list.value||[]).filter(p=>p.title.toLowerCase().includes(find.toLowerCase()));
+  return <Page wide title="Dashboard" note="Your films and what is happening on this computer." actions={<>
       <FileButton label="Import project file" accept=".json,.zip" onFile={async file=>{
-        try{const data=new FormData();data.append("file",file);open((await api<Project>("/import","POST",data)).id)}catch(e){tell(e)}
+        try{const data=new FormData();data.append("file",file);go((await api<Project>("/import","POST",data)).id)}catch(e){tell(e)}
       }}/>
-      <button className="primary" onClick={start}><Plus size={16}/>New production</button></header>
+      <button className="primary" onClick={()=>go("new")}><Plus size={16}/>New production</button></>}>
     {list.error&&!list.value&&<div className="panel offline"><h2>The studio engine is not running</h2><p>Your films are safe on this computer. Start the engine to open them.</p>
       <button className="primary" disabled={starting} onClick={()=>void wake()}>{starting?"Starting…":"Start the engine"}</button></div>}
-    {active.length>0&&<section className="panel"><h2>In progress</h2>{active.map(j=><button className="row" key={j.id} onClick={()=>open(j.project)}>
-      <b>{title(j.project)}</b><span>{ACTIONS[j.action]||j.action} · {STATUS[j.status]}{j.message&&busy(j)?" · "+j.message:""}</span>{busy(j)&&<progress max={100} value={j.progress}/>}</button>)}</section>}
-    <div className="homegrid"><section>
-      {list.value?.length===0&&<div className="panel offline"><Film size={30}/><h2>Make your first film</h2><p>Give a topic or paste a script. Choose characters, then run each step yourself or let the studio continue. You can also generate a still or animate one.</p>
-        <button className="primary" onClick={start}>New production</button></div>}
-      <div className="cards">{list.value?.map(p=><button className="card" key={p.id} onClick={()=>open(p.id)}>
+    <div className="homegrid"><div className="steps">
+      {mine.length>0&&<section className="panel queue"><h2>Waiting for you</h2>{mine.slice(0,5).map(j=><div className="jobrow" data-state={j.status} key={j.id}><div><b>{j.project_title||"Film"}</b><span>{ACTIONS[j.action]||j.action} · {STATUS[j.status]}{j.message&&j.status==="failed"?" · "+j.message:""}</span></div>
+        <div className="bar"><button className={j.status==="review"?"primary":""} onClick={()=>go(j.project)}>{j.status==="review"?"Review":"Open the film"}</button></div></div>)}</section>}
+      {working.length>0&&<section className="panel queue"><div className="bar"><h2>Working now</h2><div className="spacer"/><button className="link" onClick={()=>go("queue")}>Open the queue</button></div>
+        {working.slice(0,4).map(j=><JobRow key={j.id} j={j} tell={tell} title={<span className="from">{j.project_title&&list.value?.some(p=>p.id===j.project)?<button className="link" onClick={()=>go(j.project)}>{j.project_title}</button>:"No film"}</span>}/>)}</section>}
+      <section aria-label="Films"><div className="bar"><h2>Your films</h2><div className="spacer"/>{(list.value?.length||0)>8&&<input type="search" aria-label="Find a film" placeholder="Find a film" value={find} onChange={e=>setFind(e.target.value)}/>}</div>
+      {list.value?.length===0&&<div className="panel offline"><Film size={30}/><h2>Make your first film</h2><p>Give a topic or paste a script. Choose characters, then run each step yourself or let the studio continue. To try something small first, open the Picture studio.</p>
+        <div className="bar"><button className="primary" onClick={()=>go("new")}>New production</button><button onClick={()=>go("pictures")}>Picture studio</button></div></div>}
+      {!!list.value?.length&&!films.length&&<p className="none">No film has that name.</p>}
+      <div className="cards">{films.map(p=><button className="card" key={p.id} onClick={()=>go(p.id)}>
         <span className="cover">{p.cover?<img alt="" loading="lazy" src={`${base}/projects/${p.id}/media/${p.cover}`}/>:<Film size={24}/>}<b>{clock(p.seconds||0)}</b></span>
-        <strong>{p.title}</strong><small>{p.shots} shots · changed {ago(p.modified||"")}</small>
+        <strong>{p.title}</strong><small>{p.shots} shots · {LEFT(p)} · {ago(p.modified||"")}</small>
         <span className="meters">{([["Voice",p.narrated],["Pictures",p.illustrated],["Approved",p.approved]] as const).map(([k,v])=><span key={k}><i style={{width:(p.shots?100*v/p.shots:0)+"%"}}/>{k} {v}/{p.shots}</span>)}</span>
-      </button>)}</div></section>
-      <aside className="panel"><h2>This computer</h2><EngineStatus health={health.error?undefined:health.value}/>
+      </button>)}</div></section></div>
+      <aside className="panel"><h2>This computer</h2><EngineStatus health={health.error?undefined:health.value} offline={!!health.error}/>
+        <button className="link" onClick={()=>go("models")}>Models and speed</button>
         <button className="link" onClick={()=>setArchive(true)}><Archive size={13}/>Open an old VideoForge2 project</button></aside></div>
-    {archive&&<ArchiveList close={()=>setArchive(false)} open={open} tell={tell}/>}
-  </div>;
+    {archive&&<ArchiveList close={()=>setArchive(false)} open={go} tell={tell}/>}
+  </Page>;
 }
 
 function ArchiveList({close,open,tell}:{close:()=>void;open:(id:string)=>void;tell:(e:unknown)=>void}){

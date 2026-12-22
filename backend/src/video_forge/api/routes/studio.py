@@ -1,10 +1,12 @@
 """Local production cuts, assets, worker and legacy import endpoints."""
 import json
+import logging
 import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
 
+import httpx
 from fastapi import APIRouter, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.routing import APIRoute
@@ -15,6 +17,7 @@ from video_forge import studio_store as store, studio_legacy, studio_jobs, studi
 from video_forge.studio_render import import_asset, qc
 from video_forge.studio_store import Character, Cut, Shot
 
+logger=logging.getLogger(__name__)
 
 class StudioRoute(APIRoute):
     def get_route_handler(self):
@@ -23,10 +26,29 @@ class StudioRoute(APIRoute):
             try:
                 return await handler(request)
             except KeyError as exc:
-                raise HTTPException(404,"Unknown project, revision, or job") from exc
+                # Our own errors name what is missing. Any other key would mean nothing to the reader.
+                said=str(exc.args[0]) if exc.args else ""
+                raise HTTPException(404,said[:280] if said.startswith("Unknown ") else "Unknown project, revision, or job") from exc
             except ValueError as exc:
                 raise HTTPException(409,str(exc)[:280]) from exc
+            except httpx.HTTPError as exc:
+                logger.warning("%s: %s",request.url.path,type(exc).__name__)
+                raise HTTPException(503,"A local service is not answering. Check that the engine and Ollama are running.") from exc
+            except RuntimeError as exc:
+                # Engines report a missing install or model this way.
+                logger.warning("%s: %s",request.url.path,exc)
+                raise HTTPException(503,str(exc)[:280] or "The engine is not available") from exc
         return route
+
+
+def receive(file:UploadFile,dest:Path,limit:int):
+    """Write an upload to disk piece by piece and stop at the limit."""
+    with dest.open("wb") as stream:
+        while data:=file.file.read(1048576):
+            if stream.tell()+len(data)>limit:
+                raise HTTPException(413,f"The file is larger than {limit/1024**2:.0f} MB")
+            stream.write(data)
+    return dest
 
 
 router=APIRouter(route_class=StudioRoute)
@@ -77,8 +99,16 @@ def get_cut(pid:str,revision:int|None=None):
     return data
 
 
+def own_film(pid):
+    """Standalone pictures live in a hidden project. Tools know its id from their results, but work put there would never be seen."""
+    from video_forge.studio_tools import hidden
+    if pid==hidden():
+        raise ValueError("This id belongs to the standalone pictures, not to a film. Attach the picture to a film first.")
+
+
 @router.put("/projects/{pid}")
 def update(pid:str,revision:int,cut:Cut):
+    own_film(pid)
     return store.save(cut,pid,revision)
 
 
@@ -101,16 +131,18 @@ SHOT_LOCKED={"id"}
 
 @router.post("/projects/{pid}/edits")
 def edits(pid:str,body:Edits):
+    own_film(pid)
     if set(body.cut)&CUT_LOCKED or set(body.cut)-set(Cut.model_fields):
         raise ValueError("Unknown project field")
-    if any(set(patch)-{"name","look","rig","sheet"} for patch in body.people.values()):
+    if any(set(patch)-(set(Character.model_fields)-{"id"}) for patch in body.people.values()):
         raise ValueError("Unknown character field")
     def apply(cut):
-        sheets={c.id:c.sheet for c in cut.cast}
+        before={"cast":{c.id:c.model_dump() for c in cut.cast},"elements":{e.id:e.model_dump() for e in cut.elements}}
         for key,value in body.cut.items():
-            if key=="cast" and isinstance(value,list):
-                # A page that has not seen a finished design yet must not erase it.
-                value=[{**c,"sheet":c.get("sheet") or sheets.get(c.get("id"),"")} if isinstance(c,dict) else c for c in value]
+            if key in before and isinstance(value,list):
+                # A page that has not seen a finished design yet must not erase it. One design is removed through people.
+                value=[{**c,**{f:c.get(f) or old[f] for f in ("sheet","views") if f in old}} if isinstance(c,dict) and
+                       (old:=before[key].get(str(c.get("id")))) else c for c in value]
             setattr(cut,key,Cut.model_validate({**cut.model_dump(),key:value}).__dict__[key])
         cut.cast=[Character.model_validate(c.model_dump()|body.people.get(c.id,{})) for c in cut.cast]
         known={s.id:i for i,s in enumerate(cut.shots)}
@@ -172,12 +204,7 @@ def upload(pid:str,kind:Literal["visual","audio"],file:UploadFile):
         if not re.fullmatch(r"\.[a-z0-9]{2,5}",ext):
             raise ValueError("Invalid media extension")
         dest=Path(tmp)/("upload"+ext)
-        with dest.open("wb") as stream:
-            while data:=file.file.read(1048576):
-                if stream.tell()+len(data)>1024**3:
-                    raise HTTPException(413,"Upload exceeds 1 GiB")
-                stream.write(data)
-        key=import_asset(pid,dest,kind)
+        key=import_asset(pid,receive(file,dest,1024**3),kind)
         return {"key":key,**receipt(pid,key)}
 
 
@@ -190,6 +217,7 @@ def jobs(pid:str):
 
 @router.post("/projects/{pid}/jobs")
 def enqueue(pid:str,request:studio_jobs.Request):
+    own_film(pid)
     return studio_jobs.enqueue(pid,request)
 
 
@@ -212,19 +240,18 @@ def cloud(pid:str,grant:Grant):
 
 @router.get("/jobs/{job}")
 def get_job(job:str):
-    return studio_jobs.get(job)
+    return studio_jobs.view(studio_jobs.get(job))
 
 
 @router.post("/jobs/{job}/{operation}")
-def control(job:str,operation:Literal["pause","cancel","resume"]):
+def control(job:str,operation:Literal["pause","cancel","resume","retry"]):
     return studio_jobs.control(job,operation)
 
 
 @router.get("/projects/{pid}/exports/{key}/{name}")
-def export(pid:str,key:str,name:Literal["film.mp4","project.json","storyboard.json","captions.srt",
-                                      "narration.wav","sources.txt","quality.json","chapters.txt",
-                                      "script.txt","ffprobe.json"]):
-    if not all(re.fullmatch(r"[a-f0-9]{32}",x) for x in (pid,key)):
+def export(pid:str,key:str,name:str):
+    if not all(re.fullmatch(r"[a-f0-9]{32}",x) for x in (pid,key)) or \
+            not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,60}\.(?:mp4|json|srt|vtt|wav|txt|png|jpg|otio)",name):
         raise HTTPException(404)
     path=store.ROOT/"outputs"/pid/key/name
     if not path.is_file():

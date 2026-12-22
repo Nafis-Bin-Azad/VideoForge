@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useState} from "react";
 import {Check} from "lucide-react";
-import {api,ApiError,ASPECTS,Assistant,Character,Cut,LibraryPerson,MODES,optional,Preset,Project,shot,uid,VOICES} from "./studio";
+import {api,ApiError,ASPECTS,Assistant,Catalog,Character,Cut,LibraryPerson,MODES,optional,person,Preset,Project,shot,uid,voiceFor,voicesOf,words} from "./studio";
 import {useLoad} from "./store";
 import {Num,Select,Tick} from "./ui";
 
@@ -38,6 +38,8 @@ export default function Wizard({cancel,created,tell}:{cancel:()=>void;created:(p
   const presets=useLoad(()=>optional<Preset[]>("/presets",[]),[]);
   const assistants=useLoad(()=>optional<Assistant[]>("/assistants",[]),[]);
   const library=useLoad(()=>optional<LibraryPerson[]>("/characters",[]),[]);
+  const catalog=useLoad(()=>optional<Catalog|undefined>("/catalog",undefined),[]);
+  const timed=catalog.value?.models.find(m=>m.kind==="image"&&m.ready&&m.measured)?.measured?.median_seconds,each=timed||8;
   const [preset,setPreset]=useState<Preset>();
   const [title,setTitle]=useState("");
   const [script,setScript]=useState("");
@@ -45,15 +47,14 @@ export default function Wizard({cancel,created,tell}:{cancel:()=>void;created:(p
   const [castPlan,setCastPlan]=useState("invent");
   const [people,setPeople]=useState<Character[]>([]);
   const [picked,setPicked]=useState<string[]>([]);
-  const [set,put]=useState({minutes:1.5,pictures:24,voice:"am_michael",aspect:"16:9",writer:"ollama",mode:"guided",online_research:false});
+  const [set,put]=useState({minutes:1.5,pictures:24,voice:"am_michael",aspect:"16:9",writer:"ollama",mode:"guided",online_research:false,performance:"balanced"});
   const [wait,setWait]=useState(false);
   const change=(p:Partial<typeof set>)=>put(s=>({...s,...p}));
   const pick=(p:Preset)=>{
     setPreset(p);
     const c=p.cut;
-    const cached=(id:string)=>VOICES.some(([v])=>v===id);
     change({minutes:Math.max(.5,Math.round((c.target_seconds??set.minutes*60)/30)/2),pictures:c.target_shots??set.pictures,
-      voice:c.voice&&cached(c.voice)?c.voice:cached(set.voice)?set.voice:"am_michael",aspect:c.aspect??set.aspect,
+      voice:voiceFor(c.voice_engine,c.voice,set.voice),aspect:c.aspect??set.aspect,
       writer:c.writer??set.writer,mode:c.mode??set.mode});
     setCastPlan(c.cast_plan||(c.cast?.length?"manual":"invent"));
     setPeople((c.cast||[]).map(x=>({...x,id:uid()})));
@@ -61,20 +62,24 @@ export default function Wizard({cancel,created,tell}:{cancel:()=>void;created:(p
   useEffect(()=>{if(presets.value?.[0])pick(presets.value[0])},[presets.value]); // eslint-disable-line react-hooks/exhaustive-deps
   const pictures=script.trim()?Math.max(1,sentences(script).length):set.pictures;
   const cloud=set.writer!=="ollama",empty=!sources.trim()&&!set.online_research&&!script.trim();
-  const addPerson=()=>setPeople(list=>[...list,{id:uid(),name:"Character "+(list.length+1),look:"",rig:"",sheet:""}]);
+  const addPerson=()=>setPeople(list=>[...list,person("Character "+(list.length+1))]);
   const make=async(start:boolean)=>{
     setWait(true);
     try{
-      const {minutes,pictures:count,...rest}=set;
+      const {minutes,pictures:count,performance,...rest}=set;
       const lines=script.trim()?await splitScript(script):[];
       const base=preset?fromPreset({...preset.cut,cast:[]}):{};
       const chosen=castPlan==="manual"?people.filter(c=>c.name.trim()):[];
-      const project=await api<Project>("/projects","POST",{...base,...rest,title:title.trim(),sources,target_seconds:Math.round(minutes*60),target_shots:count,
+      const project=await api<Project>("/projects","POST",{...base,...rest,...(catalog.value?{performance}:{}),title:title.trim(),sources,target_seconds:Math.round(minutes*60),target_shots:count,
         cast_plan:castPlan==="library"?"manual":castPlan,cast:chosen,
         ...(lines.length?{shots:lines.map(l=>shot(l))}:{})});
       if(castPlan==="library"&&picked.length){
-        await api("/projects/"+project.id+"/library","POST",{ids:picked});
-        created(await api<Project>("/projects/"+project.id),start);
+        // The film exists now. A second try would make another one, so it opens either way and says what is missing.
+        try{
+          const {skipped=[]}=await api<{skipped?:{name:string;reason:string}[]}>("/projects/"+project.id+"/library","POST",{ids:picked});
+          created(project,start);
+          if(skipped.length)tell("Not copied into the film: "+skipped.map(x=>`${x.name} (${x.reason})`).join(", "));
+        }catch(e){created(project,false);tell("The film was made, but its characters could not be copied. Add them under Characters. "+words(e))}
       }else created(project,start);
     }catch(e){tell(e)}finally{setWait(false)}
   };
@@ -99,12 +104,13 @@ export default function Wizard({cancel,created,tell}:{cancel:()=>void;created:(p
         <div className="trio"><Num label="Length in minutes" value={set.minutes} min={.25} max={20} step={.25} onChange={minutes=>change({minutes,pictures:Math.min(500,Math.max(1,Math.round(minutes*20)))})}/>
           <Num label="Number of pictures" value={set.pictures} min={1} max={500} onChange={v=>change({pictures:v})} hint={`A new picture about every ${(set.minutes*60/set.pictures).toFixed(1)} s`}/>
           <Select label="Shape" value={set.aspect} items={ASPECTS} onChange={aspect=>change({aspect})}/>
-          <Select label="Narrator" value={set.voice} items={VOICES} onChange={voice=>change({voice})}/></div></section>
+          {catalog.value&&<Select label="Speed or quality" value={set.performance} items={Object.entries(catalog.value.presets).map(([id,x])=>[id,`${x.name}: ${x.note.toLowerCase()}`])} onChange={performance=>change({performance})}/>}
+          <Select label="Narrator" value={set.voice} items={voicesOf(preset?.cut.voice_engine)} onChange={voice=>change({voice})}/></div></section>
       <section className="panel"><h2>Writing</h2>
         <div className="presets" role="radiogroup" aria-label="Who writes">{writers(assistants.value).map(w=><button type="button" role="radio" key={w.id} aria-checked={set.writer===w.id} disabled={w.info&&!w.info.installed&&w.id!=="ollama"} onClick={()=>change({writer:w.id})}>
           <b>{set.writer===w.id&&<Check size={13}/>}{w.name}</b><span>{w.id==="ollama"?w.info?.note||"Free and private. Nothing leaves this computer.":w.info?.note||"Uses your own account."}</span></button>)}</div>
         {cloud&&<p className="note">Your topic, notes and script are sent to {writerName(set.writer)} for writing.</p>}
-        <Tick label="Look for sources online" value={set.online_research} onChange={online_research=>change({online_research})} hint="Sends the topic to the research libraries Crossref and Europe PMC."/>
+        <Tick label="Look for sources online" value={set.online_research} onChange={online_research=>change({online_research})} hint="Sends the topic to the research libraries Crossref, Europe PMC and OpenAlex."/>
         <label>Notes, facts and links (optional)<textarea rows={3} maxLength={100000} value={sources} onChange={e=>setSources(e.target.value)} placeholder="Anything the script must use or avoid."/></label>
         <details><summary>I already have a script</summary><label>Script<textarea rows={7} value={script} onChange={e=>setScript(e.target.value)} placeholder="Paste it here. It is divided into one picture per sentence or beat."/></label></details></section>
       <section className="panel"><h2>How much do you want to approve?</h2>
@@ -112,8 +118,8 @@ export default function Wizard({cancel,created,tell}:{cancel:()=>void;created:(p
           <span>{id==="automatic"?"Comes back with a finished film.":id==="guided"?"Stops so you can check sources, script, pictures and preview.":"Nothing runs until you press its button."}</span></button>)}</div></section>
     </div>
     <aside className="panel summary"><h2>{title.trim()||"Untitled film"}</h2>
-      <dl><dt>Pictures</dt><dd>{pictures}</dd><dt>Drawing time</dt><dd>about {duration(pictures*8)}</dd><dt>Cost</dt><dd>{cloud?"Uses your "+writerName(set.writer)+" account for writing. Drawing is free.":"Free, all on this computer"}</dd></dl>
-      <p>Based on about 8 seconds per picture. Writing, voice, clips and the final film take extra time. Checking can add 30 seconds per picture if Ollama runs without the graphics card. You can switch it off in Look.</p>
+      <dl><dt>Pictures</dt><dd>{pictures}</dd><dt>Drawing time</dt><dd>about {duration(pictures*each)}</dd><dt>Cost</dt><dd>{cloud?"Uses your "+writerName(set.writer)+" account for writing. Drawing is free.":"Free, all on this computer"}</dd></dl>
+      <p>{timed?`Based on ${each.toFixed(0)} seconds per picture, measured on this computer.`:"Based on a rough 8 seconds per picture. Measure your computer under Models for a better estimate."} Writing, voice, clips and the final film take extra time. Checking can add 30 seconds per picture if Ollama runs without the graphics card. You can switch it off in Look.</p>
       {set.mode!=="manual"&&<button type="button" className="primary" disabled={!title.trim()||wait||empty} onClick={()=>void make(true)}>{wait?"Creating…":"Create and start"}</button>}
       <button className={set.mode==="manual"?"primary":""} disabled={!title.trim()||wait}>Create and look first</button>
       {empty&&set.mode!=="manual"&&<p className="note">To start right away, the writer needs facts. Allow looking for sources online, add notes, or paste a script.</p>}

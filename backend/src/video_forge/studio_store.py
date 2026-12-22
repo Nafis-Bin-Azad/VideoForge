@@ -11,6 +11,7 @@ from sqlalchemy import create_engine, select, text, URL
 from sqlalchemy.orm import Session
 
 from video_forge.config import get_settings
+from video_forge import studio_models
 from video_forge.core.models.project import ProjectModel, SceneModel, ShotModel
 
 ROOT = Path(os.environ.get("VIDEOFORGE_STUDIO", "C:/AI/VideoForgeStudio" if os.name=="nt" else Path.home() / "VideoForgeStudio")).resolve()
@@ -26,6 +27,10 @@ class Layer(BaseModel):
     model_config=ConfigDict(extra="forbid")
     asset: str = ""
     text: str = Field("",max_length=140)
+    mark: Literal["","circle","underline","spotlight","arrow"] = ""
+    enter: Literal["none","fade","pop","slide"] = "none"
+    leave: Literal["none","fade","pop","slide"] = "none"
+    end_scale: float | None = Field(None,ge=.03,le=2)
     start: float = Field(0,ge=0,le=1)
     end: float = Field(1,ge=0,le=1)
     x: float = Field(.5,ge=0,le=1)
@@ -38,9 +43,82 @@ class Layer(BaseModel):
 
     @model_validator(mode="after")
     def check_layer(self):
-        if self.end<=self.start or bool(self.asset)==bool(self.text):
-            raise ValueError("A layer requires one asset or text and a positive time range")
+        if self.end<=self.start or sum(map(bool,(self.asset,self.text,self.mark)))!=1:
+            raise ValueError("A layer requires one asset, text or mark and a positive time range")
         return self
+
+
+class View(BaseModel):
+    """One more picture of the same character, place or object."""
+    model_config=ConfigDict(extra="forbid")
+    asset: str
+    view: Literal["front","side","three-quarter","back","other"] = "front"
+    expression: str = Field("",max_length=60)
+    pose: str = Field("",max_length=120)
+    model: str = Field("",max_length=80)
+    seed: int = Field(0,ge=0,le=4294967295)
+
+
+class Element(BaseModel):
+    """A recurring place, prop, map or object. Its picture is given to the model like a character sheet."""
+    model_config=ConfigDict(extra="forbid")
+    id: str = Field(default_factory=uid, pattern=r"^[a-f0-9]{32}$")
+    kind: Literal["place","prop","map","object"] = "object"
+    name: str = Field(min_length=1,max_length=60)
+    look: str = Field("",max_length=600)
+    sheet: str = ""
+
+
+class StyleBible(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    line: str = Field("",max_length=300)
+    palette: list[str] = Field(default_factory=list,max_length=12)
+    lighting: str = Field("",max_length=300)
+    avoid: str = Field("",max_length=400)
+    refs: list[str] = Field(default_factory=list,max_length=6)
+
+
+class Claim(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    text: str = Field(max_length=600)
+    sources: list[int] = Field(default_factory=list,max_length=12)
+    status: Literal["supported","doubtful","unchecked"] = "unchecked"
+    note: str = Field("",max_length=400)
+
+
+class Dossier(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    summary: str = Field("",max_length=4000)
+    angles: list[str] = Field(default_factory=list,max_length=8)
+    angle: str = Field("",max_length=600)
+    claims: list[Claim] = Field(default_factory=list,max_length=60)
+
+
+class Thumbnail(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    asset: str = ""
+    picture: str = ""
+    text: str = Field("",max_length=60)
+    prompt: str = Field("",max_length=2000)
+
+
+class Publish(BaseModel):
+    """Everything for the YouTube page. Nothing is uploaded from here."""
+    model_config=ConfigDict(extra="forbid")
+    titles: list[str] = Field(default_factory=list,max_length=5)
+    title: str = Field("",max_length=100)
+    description: str = Field("",max_length=5000)
+    tags: list[str] = Field(default_factory=list,max_length=30)
+    thumbnails: list[Thumbnail] = Field(default_factory=list,max_length=6)
+    thumbnail: str = ""
+
+
+class Sound(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    asset: str
+    at: float = Field(0,ge=0,le=1200)
+    gain: float = Field(.5,ge=0,le=3)
+    name: str = Field("",max_length=60)
 
 
 class Character(BaseModel):
@@ -51,6 +129,19 @@ class Character(BaseModel):
     look: str = Field("",max_length=600)
     rig: Literal["","scout","friend"] = ""
     sheet: str = ""
+    hair: str = Field("",max_length=160)
+    face: str = Field("",max_length=160)
+    clothing: str = Field("",max_length=240)
+    body: str = Field("",max_length=160)
+    palette: list[str] = Field(default_factory=list,max_length=8)
+    views: list[View] = Field(default_factory=list,max_length=16)
+
+    def describe(self):
+        """The full description used in every prompt. Old characters only have look."""
+        parts=[self.look,self.hair and f"hair: {self.hair}",self.face and f"face: {self.face}",
+               self.clothing and f"wears {self.clothing}",self.body and f"body: {self.body}",
+               self.palette and "colours: "+", ".join(self.palette)]
+        return ". ".join(p.strip().rstrip(".") for p in parts if p and p.strip())
 
 
 class Actor(BaseModel):
@@ -77,7 +168,8 @@ class Actor(BaseModel):
 
 class Prop(BaseModel):
     model_config=ConfigDict(extra="forbid")
-    kind: Literal["tree","bird","lion","fire","sun","moon","cloud","question","idea","alert","arrow","bubble","label","map","bars"]
+    kind: Literal["tree","bird","lion","fire","sun","moon","cloud","question","idea","alert","arrow","bubble","label","map","bars",
+                  "linechart","timeline","route","versus","counter"]
     x: float = Field(.5,ge=0,le=1)
     y: float = Field(.3,ge=0,le=1)
     size: float = Field(1,ge=.2,le=4)
@@ -111,6 +203,18 @@ class Shot(BaseModel):
     caption: str = Field(default="",max_length=300)
     clip: bool = False
     reference: str = ""
+    references: list[str] = Field(default_factory=list,max_length=6)
+    elements: list[str] = Field(default_factory=list,max_length=4)
+    image_model: str = ""
+    video_model: str = ""
+    video_prompt: str = Field(default="",max_length=2000)
+    negative: str = Field(default="",max_length=1000)
+    important: bool = False
+    lock_seed: bool = False
+    sounds: list[Sound] = Field(default_factory=list,max_length=6)
+    sound_note: str = Field(default="",max_length=200)
+    delivery: str = Field(default="",max_length=200)
+    clean_audio: bool = False
     end_zoom: float = Field(default=1, ge=1, le=3)
     visual: str = ""
     audio: str = ""
@@ -119,19 +223,25 @@ class Shot(BaseModel):
     zoom: float = Field(default=1, ge=1, le=3)
     x: float = Field(default=.5, ge=0, le=1)
     y: float = Field(default=.5, ge=0, le=1)
-    motion: Literal["still", "push", "pull", "pan", "fade", "keyframes"] = "still"
+    motion: Literal["still", "push", "pull", "pan", "fade", "keyframes", "parallax"] = "still"
     seed: int = Field(default=42, ge=0, le=4294967295)
     provider: Literal["local","stage","higgsfield","comfyui"] = "local"
     cast: list[str] = Field(default_factory=list,max_length=4)
     stage: Stage | None = None
     pause: float = Field(default=0,ge=0,le=5)
-    transition: Literal["cut","crossfade"] = "cut"
+    transition: Literal["cut","crossfade","black","white","wipe","slide"] = "cut"
     end_x: float = Field(default=.5,ge=0,le=1)
     end_y: float = Field(default=.5,ge=0,le=1)
     takes: list[str] = Field(default_factory=list,max_length=12)
     concerns: list[str] = Field(default_factory=list,max_length=8)
     checked: str = ""
     attempts: int = Field(default=0,ge=0,le=99)
+
+    @model_validator(mode="after")
+    def check_models(self):
+        studio_models.known("image",self.image_model)
+        studio_models.known("video",self.video_model)
+        return self
 
 
 class Cut(BaseModel):
@@ -151,10 +261,12 @@ class Cut(BaseModel):
     music: str = ""
     target_shots: int = Field(default=12,ge=1,le=500)
     target_seconds: int = Field(default=45,ge=1,le=1200)
-    image_model: Literal["flux2_klein_4b","z_image","z_image_base","z_image_control2_1"]="flux2_klein_4b"
-    video_model: Literal["ltx2_22B_distilled_gguf_q4_k_m","ltx2_22B_distilled_1_1"]="ltx2_22B_distilled_gguf_q4_k_m"
+    image_model: str = "auto"
+    video_model: str = "auto"
+    performance: Literal["draft","fast","balanced","high","low_vram","cloud_hybrid"] = "balanced"
+    image_size: str = Field(default="",pattern=r"^(\d{3,4}x\d{3,4})?$")
     checkpoints: list[Literal["research","script","cast","narrate","images","video","preview"]]=Field(default_factory=lambda:["research","script","images","preview"])
-    music_gain: float = Field(default=.1,ge=0,le=1)
+    music_gain: float = Field(default=.07,ge=0,le=1)
     cast: list[Character] = Field(default_factory=list,max_length=12)
     captions: Literal["off","line","words"] = "off"
     voice_speed: float = Field(default=1,ge=.6,le=1.6)
@@ -167,6 +279,15 @@ class Cut(BaseModel):
     height: Literal[1080,1440,2160] = 1080
     duck: bool = True
     auto_review: bool = True
+    upscale: bool = False
+    encoder: Literal["auto","x264","nvenc"] = "auto"
+    voice_engine: Literal["kokoro","qwen3"] = "kokoro"
+    delivery: str = Field(default="",max_length=300)
+    subscribe: Literal["off","subtle"] = "off"
+    elements: list[Element] = Field(default_factory=list,max_length=40)
+    style_bible: StyleBible = Field(default_factory=StyleBible)
+    dossier: Dossier = Field(default_factory=Dossier)
+    publish: Publish = Field(default_factory=Publish)
     cloud_budget: float = Field(default=0,ge=0,le=100000)
     style: str = Field(default="Minimal ink cartoon, expressive stick figures, warm paper, ochre and teal.", max_length=2000)
 
@@ -177,9 +298,15 @@ class Cut(BaseModel):
         people={c.id for c in self.cast}
         if len(people)!=len(self.cast) or len({c.name.lower() for c in self.cast})!=len(self.cast):
             raise ValueError("Cast members need unique names")
+        things={e.id for e in self.elements}
+        if len(things)!=len(self.elements) or len({e.name.lower() for e in self.elements})!=len(self.elements):
+            raise ValueError("Places and objects need unique names")
+        studio_models.known("image",self.image_model)
+        studio_models.known("video",self.video_model)
         for s in self.shots:
             if not s.approved:
                 s.cast=[c for c in dict.fromkeys(s.cast) if c in people]
+                s.elements=[e for e in dict.fromkeys(s.elements) if e in things]
         if sum(s.duration for s in self.shots)>1200.00001:
             raise ValueError("Total duration exceeds 20 minutes")
         return self
@@ -280,8 +407,9 @@ def _store(db,pid,cut,old,*,worker="",note="edit"):
     else:
         # Removing a character from the film may drop it from an approved shot. Nothing else may change there.
         people={c.id for c in cut.cast}
+        things={e.id for e in cut.elements}
         def content(shot):
-            return shot.model_dump()|dict(cast=[c for c in shot.cast if c in people])
+            return shot.model_dump()|dict(cast=[c for c in shot.cast if c in people],elements=[e for e in shot.elements if e in things])
         locked={s.id:content(s) for s in Cut.model_validate(old["cut"]).shots if s.approved}
         after={s.id:content(s) for s in cut.shots}
         if any(k not in after or {**after[k],"approved":True}!=v for k,v in locked.items()):
@@ -297,8 +425,13 @@ def _store(db,pid,cut,old,*,worker="",note="edit"):
     if cut.music:
         check_asset(pid,cut.music,"audio")
     for person in cut.cast:
-        if person.sheet:
-            check_asset(pid,person.sheet,"video")
+        for key in (person.sheet,*(v.asset for v in person.views)):
+            if key:
+                check_asset(pid,key,"video")
+    for key in (*(e.sheet for e in cut.elements),*cut.style_bible.refs,cut.publish.thumbnail,
+                *(k for t in cut.publish.thumbnails for k in (t.asset,t.picture))):
+        if key:
+            check_asset(pid,key,"video")
     project.title=cut.title
     project.synopsis="\n".join(s.line for s in cut.shots)
     project.metadata_json=json.dumps(dict(studio_revision=revision+1,source_register=cut.sources))
@@ -325,6 +458,11 @@ def _store(db,pid,cut,old,*,worker="",note="edit"):
         for layer in s.layers:
             if layer.asset:
                 check_asset(pid,layer.asset,"video")
+        for key in s.references:
+            if key not in before.get("references",[]):
+                check_asset(pid,key,"video")
+        for sound in s.sounds:
+            check_asset(pid,sound.asset,"audio")
         if s.stage and s.stage.background:
             check_asset(pid,s.stage.background,"video")
         row.audio_path=str(media(pid,s.audio)) if s.audio else None
@@ -366,6 +504,8 @@ def check_asset(pid,key,kind):
 
 
 def projects():
+    from video_forge.studio_tools import adopt, hidden
+    tools=hidden() or adopt()
     with session() as db:
         rows=db.execute(text("""SELECT h.project AS id,p.title,h.revision,h.created AS modified,h.content
           FROM studio_history h JOIN projects p ON p.id=h.project
@@ -374,7 +514,7 @@ def projects():
     out=[]
     for row in rows:
         cut=json.loads(row["content"])
-        if row["title"]=="Studio tools":
+        if row["id"]==tools:
             continue
         shots=cut["shots"]
         out.append(dict(id=row["id"],title=row["title"],revision=row["revision"],modified=row["modified"],
