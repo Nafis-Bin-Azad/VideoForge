@@ -1,0 +1,13 @@
+{
+  "id": "history",
+  "name": "Historical explainer",
+  "description": "10 minutes, 200 drawings. One event or era told through the people who lived it.",
+  "cut": {
+    "target_seconds": 600,
+    "target_shots": 200,
+    "style": "Flat 2D cartoon illustration, thick uneven black ink outlines, expressive stick-figure people with round white heads and thin limbs, simple bold shapes, aged parchment texture, palette of umber, deep red and faded blue.",
+    "audience": "Viewers who enjoy history without dates to memorise",
+    "voice": "bm_george",
+    "instructions": "Follow a few ordinary people through the events. Give each date a consequence. Separate records from later legend. Clothing, tools and buildings must fit the period."
+  }
+}

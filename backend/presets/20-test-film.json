@@ -1,0 +1,27 @@
+{
+  "id": "test-film",
+  "name": "45-second test film",
+  "description": "12 to 18 drawings. Checks voice, characters and style before a long production.",
+  "cut": {
+    "target_seconds": 45,
+    "target_shots": 15,
+    "cast": [
+      {
+        "name": "Ori",
+        "look": "Round white stick-figure head with two loose hairs, thin ink limbs, ochre hide tunic, long red scarf. Signature colour: red",
+        "rig": "scout"
+      },
+      {
+        "name": "Una",
+        "look": "Round white stick-figure head with dark hair in a bun tied with teal, thin ink limbs, pale hide tunic, long teal scarf. Signature colour: teal",
+        "rig": "friend"
+      }
+    ],
+    "style": "Flat 2D cartoon illustration, thick uneven black ink outlines, expressive stick-figure people with round white heads and thin limbs, simple bold shapes, warm paper texture, palette of ochre, brick red and teal.",
+    "audience": "Curious general viewers",
+    "animation": "rich",
+    "cast_plan": "manual",
+    "auto_review": false,
+    "instructions": "One question, one surprising answer, one short closing line."
+  }
+}

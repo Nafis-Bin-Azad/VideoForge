@@ -1,0 +1,15 @@
+{
+  "id": "ink-explainer",
+  "name": "Ink explainer",
+  "description": "A stick-figure film on warm paper. Characters come from the story, the library, or none at all.",
+  "cut": {
+    "target_seconds": 90,
+    "target_shots": 24,
+    "cast": [],
+    "cast_plan": "invent",
+    "style": "Minimal ink cartoon, expressive stick figures, warm paper, ochre and teal.",
+    "audience": "Curious general viewers",
+    "animation": "light",
+    "instructions": "Begin inside a clear physical moment. Show who is doing what. Crowds are crowds, not two mascots. Dry humour, no lectures."
+  }
+}

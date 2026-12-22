@@ -1,0 +1,28 @@
+{
+  "id": "short",
+  "name": "YouTube Short",
+  "description": "50 seconds, 20 drawings, vertical, with captions.",
+  "cut": {
+    "target_seconds": 50,
+    "target_shots": 20,
+    "aspect": "9:16",
+    "cast": [
+      {
+        "name": "Ori",
+        "look": "Round white stick-figure head with two loose hairs, thin ink limbs, ochre hide tunic, long red scarf. Signature colour: red",
+        "rig": "scout"
+      },
+      {
+        "name": "Una",
+        "look": "Round white stick-figure head with dark hair in a bun tied with teal, thin ink limbs, pale hide tunic, long teal scarf. Signature colour: teal",
+        "rig": "friend"
+      }
+    ],
+    "style": "Flat 2D cartoon illustration, thick uneven black ink outlines, expressive stick-figure people with round white heads and thin limbs, simple bold shapes, warm paper texture, palette of ochre, brick red and teal. Tall vertical composition with the subject in the middle.",
+    "cast_plan": "manual",
+    "captions": "words",
+    "audience": "People scrolling on a phone",
+    "animation": "rich",
+    "instructions": "The first five words must stop the scroll. One idea only. Finish on the answer, then one short invitation."
+  }
+}

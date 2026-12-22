@@ -1,0 +1,13 @@
+{
+  "id": "biography",
+  "name": "Biography",
+  "description": "10 minutes, 200 drawings. One life told through its turning points.",
+  "cut": {
+    "target_seconds": 600,
+    "target_shots": 200,
+    "style": "Flat 2D cartoon illustration, thick uneven black ink outlines, expressive stick-figure people with round white heads and thin limbs, simple bold shapes, warm sepia paper, palette of sepia, forest green and gold.",
+    "audience": "Viewers who like true stories",
+    "voice": "bf_emma",
+    "instructions": "Open at the decisive moment, then go back. The subject is a recurring character shown at several ages. Quote only documented words. Include failures and people who disagreed."
+  }
+}

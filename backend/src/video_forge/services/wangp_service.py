@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_WANGP_DISCLOSURE = "VideoForge uses Wan2GP (WanGP) as its local generation engine."
 _WANGP_COMMON_PATHS_WIN = [
+    Path.home() / "Documents" / "Software" / "Wan2GP",
     Path("C:/Users/Usuario/Documents/AI/Wan2GP"),
     Path.home() / "Documents" / "AI" / "Wan2GP",
     Path.home() / "Wan2GP",
@@ -32,7 +33,11 @@ _INDEX_CACHE_TTL_SECONDS = 5.0
 _HANDLER_MODULES = {
     "z_image": "models.z_image.z_image_handler",
     "ltx2": "models.ltx2.ltx2_handler",
+    "flux2": "models.flux.flux_handler",
 }
+_SAVED_LINE = re.compile(r"New \w+ saved to Path: (.+)$")
+_TASK_LINE = re.compile(r"^\s*\[Task (\d+)/\d+\]")
+_DONE_LINE = re.compile(r"^\s*Task \d+ completed")
 _HELP_PROBE_TTL_SECONDS = 120.0
 _CLI_OUTPUT_TAIL_LINES = 160
 _SUBPROCESS_IDLE_TIMEOUT = 600
@@ -72,6 +77,7 @@ def _parse_progress_line(line: str) -> tuple[int, int] | None:
 
 
 _WINDOWS_PYTHON_CANDIDATES = (
+    "env_venv/Scripts/python.exe",
     "python.exe",
     ".venv/Scripts/python.exe",
     "venv/Scripts/python.exe",
@@ -366,6 +372,91 @@ class WanGPService:
             output_tail=output_tail,
         )
 
+    def run_batch(
+        self,
+        tasks: list[dict[str, Any]],
+        output_dir: Path,
+        *,
+        profile: str = "4",
+        on_step: Callable[[int, int, int], None] | None = None,
+        on_file: Callable[[int, Path], None] | None = None,
+        on_poll: Callable[[], None] | None = None,
+    ) -> tuple[dict[int, Path], dict[int, str], list[str]]:
+        """Run several tasks in one Wan2GP process so the model loads once.
+
+        Each task needs a unique output_filename. on_file fires as soon as a file is
+        finished. Raising from any callback stops the engine process immediately.
+        """
+        root = self.resolve_install_path()
+        if root is None:
+            raise RuntimeError("Wan2GP install path is not configured or could not be detected.")
+        output_dir = output_dir.resolve()
+        (output_dir / "_wangp").mkdir(parents=True, exist_ok=True)
+        settings_path = output_dir / "_wangp" / _JOB_SETTINGS_FILENAME
+        settings_path.write_text(
+            json.dumps([self._normalize_task_settings(t) for t in tasks], indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        names = {t["output_filename"]: i for i, t in enumerate(tasks)}
+        if len(names) != len(tasks):
+            raise ValueError("Batch tasks need unique output filenames")
+        command = [
+            *self._build_process_command(
+                root=root, launcher=self._require_launcher(root), settings_path=settings_path, output_dir=output_dir
+            ),
+            "--profile",
+            profile,
+        ]
+        done: dict[int, Path] = {}
+        errors: dict[int, str] = {}
+        current = 0
+
+        waiting: dict[int, Path] = {}
+
+        def hand_over(keep: int = -1) -> None:
+            for index in [i for i in waiting if i != keep]:
+                done[index] = waiting.pop(index)
+                if on_file is not None:
+                    on_file(index, done[index])
+
+        def finished(path: Path) -> None:
+            # Long clips are made in windows. The engine saves the film so far after each one, as name.mp4,
+            # name(2).mp4 and so on, so a clip is only complete once the engine says that the task is.
+            index = names.get(re.sub(r"\(\d+\)$", "", path.stem))
+            if index is not None and index not in done and index not in errors and path.is_file():
+                waiting[index] = path
+                if tasks[index].get("image_mode"):
+                    hand_over()
+
+        def line_seen(line: str) -> None:
+            nonlocal current
+            task = _TASK_LINE.match(line)
+            if task:
+                current = int(task.group(1)) - 1
+                hand_over(current)
+            saved = _SAVED_LINE.search(line)
+            if saved:
+                finished(Path(saved.group(1).strip()))
+            elif "[ERROR]" in line or "[SKIP]" in line:
+                errors.setdefault(current, line.split("]", 1)[-1].strip()[:240])
+                waiting.pop(current, None)
+            elif _DONE_LINE.match(line):
+                hand_over()
+            elif on_step is not None:
+                step = _parse_progress_line(line)
+                if step:
+                    on_step(current, *step)
+
+        _, tail = self._run_command(command, cwd=root, on_line=line_seen, on_poll=on_poll)
+        hand_over()
+        for path in sorted(output_dir.iterdir(), key=lambda p: p.stat().st_mtime):
+            finished(path)
+        hand_over()
+        for index in range(len(tasks)):
+            if index not in done:
+                errors.setdefault(index, "The engine finished without a file for this shot")
+        return done, {i: e for i, e in errors.items() if i not in done}, tail
+
     def _resolve_config_path(self, root: Path | None) -> Path:
         settings = get_settings().wangp
         if root is None:
@@ -422,13 +513,24 @@ class WanGPService:
             return self._file_index
 
         index: dict[str, list[str]] = {}
+        visited: set[Path] = set()
         for search_root in search_roots:
             if not search_root.exists():
                 continue
-            for file_path in search_root.rglob("*"):
-                if not file_path.is_file():
+            # WanGP often lists both ckpts and ".". Avoid scanning the Python
+            # runtime, model download metadata, outputs and the same tree twice.
+            for parent, dirs, files in os.walk(search_root):
+                folder = Path(parent)
+                if folder in visited:
+                    dirs.clear()
                     continue
-                index.setdefault(file_path.name.lower(), []).append(str(file_path.resolve()))
+                visited.add(folder)
+                dirs[:] = [d for d in dirs if d.lower() not in {
+                    ".git", ".cache", "__pycache__", "env_venv", "venv", ".venv",
+                    "env", "node_modules", "outputs", "site-packages", ".triton_cache"
+                }]
+                for name in files:
+                    index.setdefault(name.lower(), []).append(str(folder / name))
 
         self._file_index_root = root
         self._file_index_timestamp = now
@@ -701,6 +803,8 @@ class WanGPService:
         cwd: Path,
         idle_timeout: int = _SUBPROCESS_IDLE_TIMEOUT,
         progress_callback: ProgressCallback | None = None,
+        on_line: Callable[[str], None] | None = None,
+        on_poll: Callable[[], None] | None = None,
     ) -> tuple[int, list[str]]:
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         output_tail: list[str] = []
@@ -710,6 +814,9 @@ class WanGPService:
         process = subprocess.Popen(
             command,
             cwd=str(cwd),
+            env={**os.environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1",
+                 "GRADIO_ANALYTICS_ENABLED": "False", "HF_HUB_OFFLINE": "1",
+                 "TRANSFORMERS_OFFLINE": "1"},
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -729,12 +836,28 @@ class WanGPService:
                         idle_timeout,
                         process.pid,
                     )
-                    process.kill()
+                    _kill_tree(process)
                     return
                 last_output.clear()
 
         watchdog = threading.Thread(target=_watchdog, daemon=True)
         watchdog.start()
+
+        # Model loading can be silent for a while. Poll separately so cancel stays prompt.
+        stopped: list[BaseException] = []
+
+        def _poll() -> None:
+            while process.poll() is None:
+                time.sleep(1)
+                try:
+                    on_poll()
+                except BaseException as exc:  # noqa: BLE001
+                    stopped.append(exc)
+                    _kill_tree(process)
+                    return
+
+        if on_poll is not None:
+            threading.Thread(target=_poll, daemon=True).start()
 
         assert process.stdout is not None
         for raw_line in process.stdout:
@@ -746,6 +869,13 @@ class WanGPService:
             output_tail.append(line)
             if len(output_tail) > _CLI_OUTPUT_TAIL_LINES:
                 output_tail.pop(0)
+
+            if on_line is not None:
+                try:
+                    on_line(line)
+                except BaseException:
+                    _kill_tree(process)
+                    raise
 
             if progress_callback is not None:
                 parsed = _parse_progress_line(line)
@@ -760,6 +890,8 @@ class WanGPService:
         last_output.set()
         watchdog.join(timeout=5)
 
+        if stopped:
+            raise stopped[0]
         if timed_out:
             logger.warning("Wan2GP process was killed due to idle timeout")
             return -9, output_tail
@@ -882,13 +1014,30 @@ class WanGPService:
             return "ltx2"
         if architecture.startswith("qwen"):
             return "qwen"
+        if architecture.startswith("flux2") or architecture.startswith("pi_flux2"):
+            return "flux2"
         return architecture.split("_", 1)[0]
 
     @staticmethod
     def _infer_usage(family: str) -> str:
-        if family in {"z_image", "qwen", "flux"}:
+        if family in {"z_image", "qwen", "flux", "flux2"}:
             return "image"
         return "video"
+
+
+def _kill_tree(process: subprocess.Popen) -> None:
+    """Stop an engine process this service started, including the interpreter behind a venv launcher."""
+    import psutil
+
+    try:
+        family = [*psutil.Process(process.pid).children(recursive=True), psutil.Process(process.pid)]
+    except psutil.Error:
+        return
+    for member in family:
+        try:
+            member.kill()
+        except psutil.Error:
+            pass
 
 
 @contextmanager

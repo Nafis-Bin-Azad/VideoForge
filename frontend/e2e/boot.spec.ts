@@ -2,49 +2,16 @@ import { test, expect } from "@playwright/test";
 import { navigateTo } from "./helpers";
 
 test.describe("App Boot", () => {
-  test("dashboard loads without errors", async ({ page }) => {
+  test("studio loads without errors", async ({ page }) => {
     await navigateTo(page, "/");
     await expect(page).toHaveTitle(/VideoForge/);
-    await expect(page.getByText("VideoForge")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your films" })).toBeVisible();
   });
 
-  test("sidebar is visible with all nav groups", async ({ page }) => {
-    await navigateTo(page, "/");
-    const sidebar = page.locator("aside");
-    await expect(sidebar).toBeVisible();
-
-    for (const group of ["Create", "Full Story", "Assets", "Research", "System"]) {
-      await expect(sidebar.getByText(group, { exact: true })).toBeVisible();
-    }
-  });
-
-  test("settings page loads the backend server card", async ({ page }) => {
+  test("unused earlier tools are gone", async ({ page }) => {
+    await navigateTo(page, "/create-scene");
+    await expect(page.getByText("Create Scene")).toHaveCount(0);
     await navigateTo(page, "/settings");
-    await expect(page.getByText("Backend Server")).toBeVisible();
-    await expect(
-      page.getByText("Online").or(page.getByText("Offline")).or(page.getByText("Checking")),
-    ).toBeVisible();
-  });
-
-  test("settings system status bar shows dependency dots", async ({ page }) => {
-    await navigateTo(page, "/settings");
-    const statusBar = page.getByText("System Status:");
-    if (await statusBar.isVisible({ timeout: 5_000 }).catch(() => false)) {
-      const dots = page.locator(".rounded-full");
-      expect(await dots.count()).toBeGreaterThanOrEqual(1);
-    }
-  });
-
-  test("no console errors on dashboard load", async ({ page }) => {
-    const errors: string[] = [];
-    page.on("console", (msg) => {
-      if (msg.type() === "error") errors.push(msg.text());
-    });
-    await navigateTo(page, "/");
-    await page.waitForTimeout(2_000);
-    const meaningful = errors.filter(
-      (e) => !e.includes("favicon") && !e.includes("Failed to fetch"),
-    );
-    expect(meaningful).toHaveLength(0);
+    await expect(page.getByText("Backend Server")).toHaveCount(0);
   });
 });

@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -60,10 +62,13 @@ async def lifespan(app: FastAPI):
             logger.warning("Wan2GP unavailable: %s", exc)
 
     await _log_dependency_status()
+    from video_forge import studio_jobs
+    studio_jobs.start()
     logger.info("VideoForge ready")
 
     yield
 
+    studio_jobs.shutdown()
     logger.info("Shutting down...")
 
     from video_forge.api.routes.pipeline import _running_jobs
@@ -164,6 +169,27 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    @app.middleware("http")
+    async def local_requests(request: Request, call_next):
+        origin=request.headers.get("origin")
+        allowed={*cors_origins,"http://127.0.0.1:8003","http://localhost:8003"}
+        if os.environ.get("VIDEOFORGE_UI"):
+            allowed.add(os.environ["VIDEOFORGE_UI"])
+        here={"localhost","127.0.0.1","::1","testserver","test"}
+        # The studio page forwards requests and puts the address the browser used in this header.
+        through=request.headers.get("x-forwarded-host")
+        try:
+            foreign=through is not None and urlsplit("//"+through).hostname not in here
+        except ValueError:
+            foreign=True
+        if foreign or request.url.hostname not in here or (
+            origin and origin not in allowed
+        ) or request.headers.get("sec-fetch-site")=="cross-site":
+            return JSONResponse(status_code=403,content={"detail":"Local requests only"})
+        if request.url.path.rstrip("/")=="/api/admin/reset-data":
+            return JSONResponse(status_code=403,content={"detail":"Studio data reset is disabled"})
+        return await call_next(request)
+
     if settings.debug:
         @app.middleware("http")
         async def request_logging_middleware(request: Request, call_next):
@@ -202,6 +228,13 @@ def create_app() -> FastAPI:
         trends,
     )
 
+    from video_forge.api.routes import studio
+    from video_forge.api.routes import studio_package, studio_writers, studio_library
+    # Package routes come first. The general export route would claim their addresses.
+    app.include_router(studio_package.router,prefix="/api/studio",tags=["studio"])
+    app.include_router(studio.router,prefix="/api/studio",tags=["studio"])
+    app.include_router(studio_writers.router,prefix="/api/studio",tags=["studio"])
+    app.include_router(studio_library.router,prefix="/api/studio",tags=["studio"])
     app.include_router(trends.router, prefix="/api/trends", tags=["trends"])
     app.include_router(research.router, prefix="/api/research", tags=["research"])
     app.include_router(ideas.router, prefix="/api/ideas", tags=["ideas"])

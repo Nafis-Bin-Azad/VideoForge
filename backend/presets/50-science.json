@@ -1,0 +1,12 @@
+{
+  "id": "science",
+  "name": "Science explainer",
+  "description": "8 minutes, 160 drawings. One phenomenon, how we know it, and what is still open.",
+  "cut": {
+    "target_seconds": 480,
+    "target_shots": 160,
+    "style": "Flat 2D cartoon illustration, thick uneven black ink outlines, expressive stick-figure people with round white heads and thin limbs, simple bold shapes, light blue-grey paper, palette of teal, orange and deep violet.",
+    "audience": "Curious teenagers and adults",
+    "instructions": "Start with something the viewer can notice at home. Show the experiment before the conclusion. Use everyday objects for scale. Say how certain the evidence is."
+  }
+}

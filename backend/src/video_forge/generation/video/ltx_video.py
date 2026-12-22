@@ -327,6 +327,7 @@ class LTXVideoGenerator(VideoGenerator):
             }
 
             if has_start_image:
+                task_settings["image_prompt_type"] = "S"
                 task_settings["image_start"] = request.input_image_path
                 is_continuation = request.metadata.get("start_mode") == "continue_from_last_frame"
                 if is_continuation:

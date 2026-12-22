@@ -1,0 +1,26 @@
+{
+  "id": "drawn-origins",
+  "name": "Drawn Origins explainer",
+  "description": "12 minutes, about 250 drawings. Two recurring stick figures explore where something human came from.",
+  "cut": {
+    "target_seconds": 720,
+    "target_shots": 250,
+    "cast": [
+      {
+        "name": "Ori",
+        "look": "Round white stick-figure head with two loose hairs, thin ink limbs, ochre hide tunic, long red scarf. Signature colour: red",
+        "rig": "scout"
+      },
+      {
+        "name": "Una",
+        "look": "Round white stick-figure head with dark hair in a bun tied with teal, thin ink limbs, pale hide tunic, long teal scarf. Signature colour: teal",
+        "rig": "friend"
+      }
+    ],
+    "style": "Flat 2D cartoon illustration, thick uneven black ink outlines, expressive stick-figure people with round white heads and thin limbs, simple bold shapes, warm paper texture, palette of ochre, brick red and teal.",
+    "audience": "Curious adults who like big questions told with humour",
+    "cast_plan": "manual",
+    "animation": "balanced",
+    "instructions": "Begin inside a moment of trouble. Explain by cause and effect. Return to the opening moment at the end. Say plainly what nobody knows. Dry humour, no lectures."
+  }
+}

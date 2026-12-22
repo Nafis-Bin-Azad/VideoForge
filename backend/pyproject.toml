@@ -11,7 +11,8 @@ dependencies = [
     # ── Web framework & server ──────────────────────────────────────────────
     "fastapi>=0.115",           # REST + WebSocket API (app.py, all api/routes/)
     "uvicorn[standard]>=0.32",  # ASGI server; [standard] bundles websockets + httptools
-    "typer[all]>=0.15",         # CLI entrypoint (cli.py)
+    "typer>=0.15",              # CLI entrypoint (cli.py)
+    "python-multipart>=0.0.20", # FastAPI file uploads in api/routes/assets.py
 
     # ── Config & validation ─────────────────────────────────────────────────
     "pydantic>=2.10",           # Schema models throughout core/schemas/, config.py
@@ -40,6 +41,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+agents = ["mcp>=1.16,<2"]
 # Active LLM providers. Install whichever you use.
 # To add a new cloud provider later: create providers/llm/<name>.py implementing
 # LLMProvider, add its LLMProviderType to core/enums.py, register it in
@@ -55,7 +57,12 @@ all-providers = [
 
 dev = [
     "ruff>=0.9",  # Linter/formatter; config in [tool.ruff] below
+    "pytest>=8.2",
+    "pytest-asyncio>=0.24",
 ]
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
 
 [project.scripts]
 video-forge = "video_forge.cli:app"

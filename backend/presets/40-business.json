@@ -1,0 +1,12 @@
+{
+  "id": "business",
+  "name": "Business explainer",
+  "description": "6 minutes, 120 drawings. How a company, market or idea really works.",
+  "cut": {
+    "target_seconds": 360,
+    "target_shots": 120,
+    "style": "Flat 2D cartoon illustration, thick uneven black ink outlines, expressive stick-figure people with round white heads and thin limbs, simple bold shapes, clean off-white background, palette of navy, coral and mustard.",
+    "audience": "Busy people without a business background",
+    "instructions": "Start with a decision that cost or earned money. Explain each term with a shop, a market stall or a household. Compare amounts side by side. No investment advice."
+  }
+}
